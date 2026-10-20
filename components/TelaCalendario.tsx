@@ -18,10 +18,17 @@ import type { Demanda, SessaoUI } from '@/lib/tipos';
 import type { Ofensiva } from '@/lib/ofensiva';
 import type { Prevista } from '@/lib/previstas';
 
-/** Linha da prevista: não abre nada, porque a demanda ainda não existe. */
-function LinhaPrevista({ p, celular }: { p: Prevista; celular: boolean }) {
-  return celular ? (
-    <div className="lista-dia-item prevista" title="Será criada automaticamente neste dia">
+/**
+ * Linha da prevista. A demanda ainda não existe, então o clique abre a série
+ * para edição — quando a pessoa pode mexer nela.
+ */
+function LinhaPrevista({ p, celular, aoEditar }: {
+  p: Prevista;
+  celular: boolean;
+  aoEditar?: () => void;
+}) {
+  const conteudo = celular ? (
+    <>
       <span className="ponto ponto-prevista" />
       <span className="lista-dia-texto">
         <span className="lista-dia-titulo">{p.titulo}</span>
@@ -30,15 +37,23 @@ function LinhaPrevista({ p, celular }: { p: Prevista; celular: boolean }) {
           <span className="selo selo-prevista"><IconeRepetir size={12} /> Prevista</span>
         </span>
       </span>
-    </div>
+    </>
   ) : (
-    <div className="agenda-item prevista" title="Será criada automaticamente neste dia">
+    <>
       <span className="ponto ponto-prevista" />
       <span className="agenda-texto">
         <span className="agenda-titulo">{p.titulo}</span>
         <span className="agenda-sub"><IconeRepetir size={12} /> Prevista · recorrente</span>
       </span>
-    </div>
+    </>
+  );
+  const classe = `${celular ? 'lista-dia-item' : 'agenda-item'} prevista`;
+  return aoEditar ? (
+    <button type="button" className={classe} title="Editar recorrência" onClick={aoEditar}>
+      {conteudo}
+    </button>
+  ) : (
+    <div className={classe} title="Será criada automaticamente neste dia">{conteudo}</div>
   );
 }
 
@@ -93,6 +108,8 @@ export function TelaCalendario({
   aoSelecionarDia,
   aoAbrirDemanda,
   aoNovaDemanda,
+  aoEditarRecorrencia,
+  podeEditarRecorrencia,
   aoVerDemandas,
   ofensiva,
   aoAbrirOfensiva,
@@ -110,6 +127,8 @@ export function TelaCalendario({
   aoSelecionarDia: (dia: string) => void;
   aoAbrirDemanda: (d: Demanda) => void;
   aoNovaDemanda: (prazo: string) => void;
+  aoEditarRecorrencia: (id: string) => void;
+  podeEditarRecorrencia: (id: string) => boolean;
   aoVerDemandas: () => void;
   ofensiva: Ofensiva | null;
   aoAbrirOfensiva: () => void;
@@ -239,7 +258,11 @@ export function TelaCalendario({
               <>
               <ul className="lista-dia so-celular">
                 {itensDoDia.slice(0, MAXIMO_AGENDA_CELULAR).map((item) => item.tipo === 'prevista' ? (
-                  <li key={item.p.id}><LinhaPrevista p={item.p} celular /></li>
+                  <li key={item.p.id}><LinhaPrevista
+                    p={item.p} celular
+                    aoEditar={podeEditarRecorrencia(item.p.recorrenciaId)
+                      ? () => aoEditarRecorrencia(item.p.recorrenciaId) : undefined}
+                  /></li>
                 ) : (
                   <li key={item.d.id}>
                     <button className="lista-dia-item" onClick={() => aoAbrirDemanda(item.d)}>
@@ -263,7 +286,11 @@ export function TelaCalendario({
               </ul>
               <div className="agenda so-desktop">
                 {itensDoDia.slice(0, MAXIMO_AGENDA).map((item) => item.tipo === 'prevista' ? (
-                  <LinhaPrevista key={item.p.id} p={item.p} celular={false} />
+                  <LinhaPrevista
+                    key={item.p.id} p={item.p} celular={false}
+                    aoEditar={podeEditarRecorrencia(item.p.recorrenciaId)
+                      ? () => aoEditarRecorrencia(item.p.recorrenciaId) : undefined}
+                  />
                 ) : (({ d, situacao }) => (
                   <button key={d.id} className="agenda-item" onClick={() => aoAbrirDemanda(d)}>
                     <span className="ponto" style={{ background: COR_SITUACAO[situacao] }} />

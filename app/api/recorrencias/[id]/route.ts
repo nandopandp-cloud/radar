@@ -1,6 +1,9 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { sessaoAtual } from '@/lib/auth';
+import { diaParaDate } from '@/lib/datas';
+import { ehPrioridade } from '@/lib/dominio';
+import { lerRegra, validarRegra } from '@/lib/recorrencia';
 
 export const dynamic = 'force-dynamic';
 
@@ -23,7 +26,11 @@ async function permitido(id: string) {
   return { ok: true as const, sessao };
 }
 
-/** Hoje só pausa e retoma — o resto da regra se altera recriando. */
+/**
+ * Pausa/retoma (`ativa`) ou edita a série inteira: molde e regra. A edição vale
+ * para as ocorrências que ainda vão nascer — as demandas já criadas ficam como
+ * estão, e o cron segue do dia seguinte à última geração, sem duplicar nada.
+ */
 export async function PATCH(req: Request, { params }: Ctx) {
   const { id } = await params;
   const check = await permitido(id);
@@ -34,6 +41,42 @@ export async function PATCH(req: Request, { params }: Ctx) {
 
   const dados: Record<string, unknown> = {};
   if (typeof corpo.ativa === 'boolean') dados.ativa = corpo.ativa;
+
+  if (corpo.titulo !== undefined) {
+    const titulo = String(corpo.titulo ?? '').trim();
+    if (!titulo) return NextResponse.json({ erro: 'Informe o título da demanda.' }, { status: 400 });
+    dados.titulo = titulo;
+  }
+  if (corpo.descricao !== undefined) dados.descricao = String(corpo.descricao ?? '').trim() || null;
+  if (corpo.categoria !== undefined) dados.categoria = String(corpo.categoria ?? '').trim() || null;
+  if (corpo.prioridade !== undefined) {
+    if (!ehPrioridade(corpo.prioridade)) {
+      return NextResponse.json({ erro: 'Prioridade inválida.' }, { status: 400 });
+    }
+    dados.prioridade = corpo.prioridade;
+  }
+  // Só admin passa a série para outra pessoa, como na criação.
+  if (check.sessao.perfil === 'ADMIN' && typeof corpo.autorId === 'string' && corpo.autorId) {
+    dados.autorId = corpo.autorId;
+  }
+
+  // A regra vem sempre inteira da tela: com `frequencia`, valida e troca tudo.
+  if (corpo.frequencia !== undefined) {
+    const regra = lerRegra(corpo);
+    const valida = validarRegra(regra);
+    if (!valida.ok) return NextResponse.json({ erro: valida.erro }, { status: 400 });
+    Object.assign(dados, {
+      frequencia: regra.frequencia,
+      intervalo: regra.intervalo,
+      diasSemana: regra.diasSemana,
+      diaDoMes: regra.diaDoMes,
+      apenasDiasUteis: regra.apenasDiasUteis,
+      inicio: diaParaDate(regra.inicio),
+      fim: regra.fim ? diaParaDate(regra.fim) : null,
+      maximo: regra.maximo,
+    });
+  }
+
   if (Object.keys(dados).length === 0) {
     return NextResponse.json({ erro: 'Nada para atualizar.' }, { status: 400 });
   }

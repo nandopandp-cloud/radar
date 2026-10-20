@@ -28,6 +28,7 @@ export function GavetaDemanda({
   equipe,
   aoFechar,
   aoAtualizar,
+  aoEditarRecorrencia,
   notificar,
 }: {
   demanda: Demanda;
@@ -38,6 +39,8 @@ export function GavetaDemanda({
   equipe: Usuario[];
   aoFechar: () => void;
   aoAtualizar: () => Promise<void> | void;
+  /** Abre a série para edição; ausente quando a pessoa não pode mexer nela. */
+  aoEditarRecorrencia?: (id: string) => void;
   notificar: Notificar;
 }) {
   const { confirmar } = useDialogo();
@@ -266,6 +269,16 @@ export function GavetaDemanda({
                 })}
                 {!demanda.recorrencia.ativa && ' · encerrada'}
               </span>
+              {aoEditarRecorrencia && demanda.recorrencia.ativa && (
+                <button
+                  type="button"
+                  className="selo-recorrencia-parar"
+                  disabled={salvando}
+                  onClick={() => aoEditarRecorrencia(demanda.recorrencia!.id)}
+                >
+                  Editar série
+                </button>
+              )}
               {podeEditar && demanda.recorrencia.ativa && (
                 <button
                   type="button"

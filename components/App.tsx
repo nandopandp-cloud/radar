@@ -77,6 +77,8 @@ export function App({ sessao }: { sessao: SessaoUI }) {
 
   const [detalhe, setDetalhe] = useState<Demanda | null>(null);
   const [novaEm, setNovaEm] = useState<string | null>(null);
+  /** Série aberta para edição, a partir de qualquer ocorrência dela. */
+  const [regraEditada, setRegraEditada] = useState<string | null>(null);
   const [diaAberto, setDiaAberto] = useState<string | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [ofensiva, setOfensiva] = useState<Ofensiva | null>(null);
@@ -170,6 +172,13 @@ export function App({ sessao }: { sessao: SessaoUI }) {
     setNovaEm(prazo);
   }
 
+  /** A lista de regras já vem recortada por permissão: se está nela, dá para editar. */
+  const podeEditarRegra = useCallback(
+    (id: string) => regras.some((r) => r.id === id),
+    [regras],
+  );
+  const regraEmEdicao = regraEditada ? regras.find((r) => r.id === regraEditada) : undefined;
+
   /**
    * Move uma demanda de coluna no quadro. A tela muda na hora e só depois
    * confirmamos no servidor — se falhar, voltamos ao estado anterior.
@@ -237,6 +246,8 @@ export function App({ sessao }: { sessao: SessaoUI }) {
           aoSelecionarDia={(dia) => { setDiaSelecionado(dia); setDiaAberto(dia); }}
           aoAbrirDemanda={setDetalhe}
           aoNovaDemanda={abrirNova}
+          aoEditarRecorrencia={setRegraEditada}
+          podeEditarRecorrencia={podeEditarRegra}
           aoVerDemandas={() => setAba('demandas')}
           ofensiva={ofensiva}
           aoAbrirOfensiva={() => setOfensivaAberta(true)}
@@ -280,6 +291,8 @@ export function App({ sessao }: { sessao: SessaoUI }) {
           aoSelecionarDia={(dia) => { setDiaSelecionado(dia); setDiaAberto(dia); }}
           aoAbrirDemanda={setDetalhe}
           aoNovaDemanda={abrirNova}
+          aoEditarRecorrencia={setRegraEditada}
+          podeEditarRecorrencia={podeEditarRegra}
           aoVerDemandas={() => setAba('demandas')}
           ofensiva={ofensiva}
           aoAbrirOfensiva={() => setOfensivaAberta(true)}
@@ -297,6 +310,8 @@ export function App({ sessao }: { sessao: SessaoUI }) {
           aoFechar={() => setDiaAberto(null)}
           aoAbrirDemanda={setDetalhe}
           aoNovaDemanda={abrirNova}
+          aoEditarRecorrencia={setRegraEditada}
+          podeEditarRecorrencia={podeEditarRegra}
         />
       )}
 
@@ -309,6 +324,9 @@ export function App({ sessao }: { sessao: SessaoUI }) {
           equipe={equipe}
           aoFechar={() => setDetalhe(null)}
           aoAtualizar={carregar}
+          aoEditarRecorrencia={
+            detalhe.recorrencia && podeEditarRegra(detalhe.recorrencia.id) ? setRegraEditada : undefined
+          }
           notificar={notificar}
         />
       )}
@@ -319,6 +337,18 @@ export function App({ sessao }: { sessao: SessaoUI }) {
           sessao={sessao}
           equipe={equipe}
           aoFechar={() => setNovaEm(null)}
+          aoCriar={carregar}
+          notificar={notificar}
+        />
+      )}
+
+      {regraEmEdicao && (
+        <ModalNovaDemanda
+          prazoInicial={regraEmEdicao.inicio.slice(0, 10)}
+          sessao={sessao}
+          equipe={equipe}
+          recorrencia={regraEmEdicao}
+          aoFechar={() => setRegraEditada(null)}
           aoCriar={carregar}
           notificar={notificar}
         />

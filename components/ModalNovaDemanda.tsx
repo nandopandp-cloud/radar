@@ -14,6 +14,7 @@ import {
 } from '@/lib/recorrencia';
 import { diaParaDate } from '@/lib/datas';
 import type { Notificar, SessaoUI, Usuario } from '@/lib/tipos';
+import type { RecorrenciaLista } from '@/lib/previstas';
 
 const ICONE_FREQUENCIA: Record<Frequencia, typeof IconeCalendario> = {
   DIARIA: IconeCalendario,
@@ -44,6 +45,7 @@ export function ModalNovaDemanda({
   aoFechar,
   aoCriar,
   notificar,
+  recorrencia,
 }: {
   prazoInicial: string;
   sessao: SessaoUI;
@@ -51,22 +53,34 @@ export function ModalNovaDemanda({
   aoFechar: () => void;
   aoCriar: () => Promise<void> | void;
   notificar: Notificar;
+  /** Com ela, o modal edita a série em vez de criar uma demanda. */
+  recorrencia?: RecorrenciaLista;
 }) {
-  const [aba, setAba] = useState<'unica' | 'recorrente'>('unica');
+  const editando = !!recorrencia;
+  const [aba, setAba] = useState<'unica' | 'recorrente'>(editando ? 'recorrente' : 'unica');
   const [salvando, setSalvando] = useState(false);
   const [anexos, setAnexos] = useState<File[]>([]);
 
   const [form, setForm] = useState({
-    titulo: '',
-    descricao: '',
+    titulo: recorrencia?.titulo ?? '',
+    descricao: recorrencia?.descricao ?? '',
     inicio: prazoInicial,
     prazo: prazoInicial,
-    prioridade: 'MEDIA',
-    categoria: '',
-    autorId: sessao.id,
+    prioridade: recorrencia?.prioridade ?? 'MEDIA',
+    categoria: recorrencia?.categoria ?? '',
+    autorId: recorrencia?.autorId ?? sessao.id,
   });
 
-  const [regra, setRegra] = useState<Regra>({
+  const [regra, setRegra] = useState<Regra>(recorrencia ? {
+    frequencia: recorrencia.frequencia as Frequencia,
+    intervalo: recorrencia.intervalo,
+    diasSemana: recorrencia.diasSemana,
+    diaDoMes: recorrencia.diaDoMes,
+    apenasDiasUteis: recorrencia.apenasDiasUteis,
+    inicio: recorrencia.inicio.slice(0, 10),
+    fim: recorrencia.fim ? recorrencia.fim.slice(0, 10) : null,
+    maximo: recorrencia.maximo,
+  } : {
     frequencia: 'MENSAL',
     intervalo: 1,
     diasSemana: [diaParaDate(prazoInicial).getUTCDay()],
@@ -78,7 +92,7 @@ export function ModalNovaDemanda({
   });
 
   /** "Sem data de término" x "Escolher data" — o select do campo Fim. */
-  const [temFim, setTemFim] = useState(false);
+  const [temFim, setTemFim] = useState(!!recorrencia?.fim);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && aoFechar();
@@ -114,6 +128,7 @@ export function ModalNovaDemanda({
     }
 
     setSalvando(true);
+    if (recorrencia) return salvarEdicao(recorrencia.id);
     try {
       /*
        * Os arquivos sobem para o R2 antes de a demanda existir: se o envio
@@ -170,16 +185,50 @@ export function ModalNovaDemanda({
     }
   }
 
+  /** Grava molde e regra; vale para as ocorrências que ainda vão nascer. */
+  async function salvarEdicao(id: string) {
+    try {
+      const res = await fetch(`/api/recorrencias/${id}`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          titulo: form.titulo,
+          descricao: form.descricao,
+          categoria: form.categoria,
+          prioridade: form.prioridade,
+          autorId: form.autorId,
+          ...regra,
+          fim: temFim ? regra.fim : null,
+        }),
+      });
+      const resposta = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(resposta.erro ?? 'Não foi possível salvar.');
+      notificar('Recorrência atualizada.', 'ok');
+      await aoCriar();
+      aoFechar();
+    } catch (erro) {
+      notificar(erro instanceof Error ? erro.message : 'Erro ao salvar.', 'erro');
+      setSalvando(false);
+    }
+  }
+
   return (
     <>
       <div className="veu" onClick={aoFechar} />
-      <div className="modal-demanda" role="dialog" aria-label="Nova demanda" aria-modal="true">
+      <div
+        className="modal-demanda" role="dialog" aria-modal="true"
+        aria-label={editando ? 'Editar recorrência' : 'Nova demanda'}
+      >
         <form onSubmit={enviar} style={{ display: 'contents' }}>
           <div className="modal-demanda-topo">
             <div>
-              <h2 className="modal-demanda-titulo">Nova demanda</h2>
+              <h2 className="modal-demanda-titulo">
+                {editando ? 'Editar recorrência' : 'Nova demanda'}
+              </h2>
               <p className="modal-demanda-sub">
-                Crie uma demanda avulsa ou recorrente para sua equipe.
+                {editando
+                  ? 'As mudanças valem para as próximas demandas. As já criadas ficam como estão.'
+                  : 'Crie uma demanda avulsa ou recorrente para sua equipe.'}
               </p>
             </div>
             <button type="button" className="btn-icone" onClick={aoFechar} aria-label="Fechar">
@@ -187,6 +236,7 @@ export function ModalNovaDemanda({
             </button>
           </div>
 
+          {!editando && (
           <div className="modal-abas" role="tablist">
             <button
               type="button" role="tab" aria-selected={aba === 'unica'}
@@ -203,6 +253,7 @@ export function ModalNovaDemanda({
               <IconeRepetir size={17} /> Demanda recorrente
             </button>
           </div>
+          )}
 
           <div className={`modal-demanda-corpo${aba === 'recorrente' ? ' com-previa' : ''}`}>
             <div className="modal-campos">
@@ -484,6 +535,7 @@ export function ModalNovaDemanda({
 
               {/* Anexos à vista nas duas abas. Na recorrente viram o molde:
                   cada demanda gerada recebe a própria cópia dos arquivos. */}
+              {!editando && (
               <div className="campo">
                 <label className="rotulo">
                   <IconeClipe size={15} /> Anexos <span className="opcional">(opcional)</span>
@@ -500,6 +552,7 @@ export function ModalNovaDemanda({
                   mostrarDrive={sessao.recursosExperimentais === true}
                 />
               </div>
+              )}
             </div>
 
             {aba === 'recorrente' && (
@@ -558,7 +611,9 @@ export function ModalNovaDemanda({
                 ? <><span className="girando">⏳</span> Salvando…</>
                 : aba === 'unica'
                   ? <><IconeMais size={17} /> Criar demanda</>
-                  : <><IconeRepetir size={17} /> Criar demanda recorrente</>}
+                  : editando
+                    ? <><IconeRepetir size={17} /> Salvar recorrência</>
+                    : <><IconeRepetir size={17} /> Criar demanda recorrente</>}
             </button>
           </div>
         </form>

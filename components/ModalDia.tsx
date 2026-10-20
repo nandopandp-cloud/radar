@@ -21,6 +21,8 @@ export function ModalDia({
   aoFechar,
   aoAbrirDemanda,
   aoNovaDemanda,
+  aoEditarRecorrencia,
+  podeEditarRecorrencia,
 }: {
   dia: string;
   demandas: Demanda[];
@@ -30,6 +32,8 @@ export function ModalDia({
   aoFechar: () => void;
   aoAbrirDemanda: (d: Demanda) => void;
   aoNovaDemanda: (prazo: string) => void;
+  aoEditarRecorrencia: (id: string) => void;
+  podeEditarRecorrencia: (id: string) => boolean;
 }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && aoFechar();
@@ -104,21 +108,37 @@ export function ModalDia({
                   </div>
                 </button>
               ))}
-              {doDia.map((p) => (
-                <div key={p.id} className="dia-item prevista" title="Será criada automaticamente neste dia">
-                  <span className="ponto ponto-prevista" style={{ marginTop: 6 }} />
-                  <div className="dia-item-corpo">
-                    <div className="dia-item-topo">
-                      <span className="dia-item-titulo">{p.titulo}</span>
-                      <span className="selo selo-prevista"><IconeRepetir size={12} /> Prevista</span>
+              {doDia.map((p) => {
+                const editavel = podeEditarRecorrencia(p.recorrenciaId);
+                const conteudo = (
+                  <>
+                    <span className="ponto ponto-prevista" style={{ marginTop: 6 }} />
+                    <div className="dia-item-corpo">
+                      <div className="dia-item-topo">
+                        <span className="dia-item-titulo">{p.titulo}</span>
+                        <span className="selo selo-prevista"><IconeRepetir size={12} /> Prevista</span>
+                      </div>
+                      <div className="dia-item-desc">
+                        Recorrente · vira demanda automaticamente neste dia
+                        {sessao.perfil === 'ADMIN' && ` · ${p.autorNome}`}
+                      </div>
                     </div>
-                    <div className="dia-item-desc">
-                      Recorrente · vira demanda automaticamente neste dia
-                      {sessao.perfil === 'ADMIN' && ` · ${p.autorNome}`}
-                    </div>
+                  </>
+                );
+                // A demanda ainda não existe: o clique abre a série para edição.
+                return editavel ? (
+                  <button
+                    key={p.id} type="button" className="dia-item prevista" title="Editar recorrência"
+                    onClick={() => aoEditarRecorrencia(p.recorrenciaId)}
+                  >
+                    {conteudo}
+                  </button>
+                ) : (
+                  <div key={p.id} className="dia-item prevista" title="Será criada automaticamente neste dia">
+                    {conteudo}
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>

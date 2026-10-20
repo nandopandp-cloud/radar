@@ -35,6 +35,14 @@ function pascoa(ano: number): string {
   return `${ano}-${String(mes).padStart(2, '0')}-${String(dia).padStart(2, '0')}`;
 }
 
+/**
+ * Dias avulsos que também não contam: feriados que valeram só para parte do
+ * time (ponto facultativo, feriado de categoria) e deixaram a ofensiva vazia.
+ */
+const DIAS_SEM_COBRANCA = new Set([
+  '2026-10-19', // Feriado de categoria — boa parte do time não trabalhou
+]);
+
 const porAno = new Map<number, Set<string>>();
 
 function feriadosDoAno(ano: number): Set<string> {
@@ -49,7 +57,7 @@ function feriadosDoAno(ano: number): Set<string> {
   return conjunto;
 }
 
-/** O dia (YYYY-MM-DD) é feriado nacional? */
+/** O dia (YYYY-MM-DD) é feriado nacional, ou um dos dias avulsos sem cobrança? */
 export function ehFeriadoNacional(dia: string): boolean {
-  return feriadosDoAno(Number(dia.slice(0, 4))).has(dia);
+  return DIAS_SEM_COBRANCA.has(dia) || feriadosDoAno(Number(dia.slice(0, 4))).has(dia);
 }

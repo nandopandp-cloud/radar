@@ -3506,11 +3506,15 @@ button.resumo-linha:hover { border-color: var(--borda-forte); transform: transla
 .cal-item.prevista { background: transparent; outline: 1px dashed var(--marca-borda); outline-offset: -1px; color: var(--tinta-suave); }
 .cal-celula.selecionada .cal-item.prevista { background: transparent; }
 .agenda-item.prevista, .lista-dia-item.prevista, .dia-item.prevista { cursor: default; }
-.agenda-item.prevista:hover { background: transparent; border-color: transparent; }
+.agenda-item.prevista:not(button):hover { background: transparent; border-color: transparent; }
+/* Prevista que a pessoa pode editar vira botão: abre a série. */
+button.agenda-item.prevista, button.lista-dia-item.prevista, button.dia-item.prevista {
+  cursor: pointer; width: 100%; text-align: left; font: inherit; color: inherit;
+}
 .agenda-item.prevista .agenda-titulo, .lista-dia-item.prevista .lista-dia-titulo { color: var(--tinta-media); }
 .agenda-item.prevista .agenda-sub { gap: 5px; }
 .dia-item.prevista { border-style: dashed; background: #fafcff; }
-.dia-item.prevista:hover { border-color: var(--borda); box-shadow: none; }
+.dia-item.prevista:not(button):hover { border-color: var(--borda); box-shadow: none; }
 .selo-prevista {
   display: inline-flex; align-items: center; gap: 4px;
   background: var(--marca-clara); color: var(--marca); border: 1px dashed var(--marca-borda);

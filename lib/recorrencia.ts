@@ -194,3 +194,24 @@ export function validarRegra(regra: Regra): { ok: true } | { ok: false; erro: st
   }
   return { ok: true };
 }
+
+/** Monta a regra a partir do corpo cru, normalizando o que veio da tela. */
+export function lerRegra(corpo: Record<string, unknown>): Regra {
+  const diasSemana = Array.isArray(corpo.diasSemana)
+    ? corpo.diasSemana.map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n <= 6)
+    : [];
+  const diaDoMes = corpo.diaDoMes === null || corpo.diaDoMes === undefined || corpo.diaDoMes === ''
+    ? null
+    : Number(corpo.diaDoMes);
+
+  return {
+    frequencia: ehFrequencia(corpo.frequencia) ? corpo.frequencia : 'MENSAL',
+    intervalo: Number(corpo.intervalo ?? 1) || 1,
+    diasSemana,
+    diaDoMes: Number.isFinite(diaDoMes) ? (diaDoMes as number) : null,
+    apenasDiasUteis: corpo.apenasDiasUteis === true,
+    inicio: String(corpo.inicio ?? '').slice(0, 10),
+    fim: corpo.fim ? String(corpo.fim).slice(0, 10) : null,
+    maximo: corpo.maximo ? Number(corpo.maximo) : null,
+  };
+}

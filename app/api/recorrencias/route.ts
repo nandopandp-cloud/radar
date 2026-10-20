@@ -3,33 +3,12 @@ import { prisma } from '@/lib/prisma';
 import { sessaoAtual } from '@/lib/auth';
 import { diaParaDate } from '@/lib/datas';
 import { ehPrioridade } from '@/lib/dominio';
-import { ehFrequencia, proximasDatas, validarRegra, type Regra } from '@/lib/recorrencia';
+import { lerRegra, proximasDatas, validarRegra } from '@/lib/recorrencia';
 import { MAXIMO_POR_DEMANDA } from '@/lib/anexos';
 import { confirmarAnexos, type AnexoConfirmado } from '@/lib/anexos-servidor';
 import { registrarAtividade } from '@/lib/registrar-atividade';
 
 export const dynamic = 'force-dynamic';
-
-/** Monta a regra a partir do corpo cru, normalizando o que veio da tela. */
-function lerRegra(corpo: Record<string, unknown>): Regra {
-  const diasSemana = Array.isArray(corpo.diasSemana)
-    ? corpo.diasSemana.map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n <= 6)
-    : [];
-  const diaDoMes = corpo.diaDoMes === null || corpo.diaDoMes === undefined || corpo.diaDoMes === ''
-    ? null
-    : Number(corpo.diaDoMes);
-
-  return {
-    frequencia: ehFrequencia(corpo.frequencia) ? corpo.frequencia : 'MENSAL',
-    intervalo: Number(corpo.intervalo ?? 1) || 1,
-    diasSemana,
-    diaDoMes: Number.isFinite(diaDoMes) ? (diaDoMes as number) : null,
-    apenasDiasUteis: corpo.apenasDiasUteis === true,
-    inicio: String(corpo.inicio ?? '').slice(0, 10),
-    fim: corpo.fim ? String(corpo.fim).slice(0, 10) : null,
-    maximo: corpo.maximo ? Number(corpo.maximo) : null,
-  };
-}
 
 /** Analista vê as próprias regras; admin vê as de todos. */
 export async function GET() {

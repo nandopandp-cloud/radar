@@ -5,6 +5,8 @@ import { somarDias } from '@/lib/datas';
 export type RecorrenciaLista = {
   id: string;
   titulo: string;
+  descricao: string | null;
+  categoria: string | null;
   prioridade: string;
   frequencia: string;
   intervalo: number;
