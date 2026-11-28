@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArquivoIcone } from '@/components/ArquivoIcone';
 import { ModalCompartilhar } from '@/components/ModalCompartilhar';
+import { ModalMover } from '@/components/ModalMover';
 import { PainelArquivo, type AcoesDeEdicao, type Selecao } from '@/components/PainelArquivo';
 import { useDialogo } from '@/components/Dialogo';
 import {
@@ -50,6 +51,11 @@ export function TelaArquivos({ notificar }: { notificar: Notificar }) {
   const [envio, setEnvio] = useState<{ feitos: number; total: number } | null>(null);
   const [arrastando, setArrastando] = useState(false);
   const [compartilhando, setCompartilhando] = useState<Selecao | null>(null);
+  const [movendo, setMovendo] = useState<Selecao | null>(null);
+  /** O que está sendo arrastado dentro da tela (não confundir com arquivos do computador). */
+  const arrastado = useRef<Selecao | null>(null);
+  /** Pasta sob o cursor durante o arraste, para destacá-la. Null = raiz. */
+  const [alvoArraste, setAlvoArraste] = useState<string | null | undefined>(undefined);
   const entradaArquivo = useRef<HTMLInputElement>(null);
 
   const completo = modo === 'completo';
@@ -145,6 +151,16 @@ export function TelaArquivos({ notificar }: { notificar: Notificar }) {
     }
     return { subpastas, arquivos };
   }, [porId, filhasDe]);
+
+  /** A pasta e todas as que estão abaixo dela — destinos proibidos ao movê-la. */
+  const subarvoreDe = useCallback((id: string) => {
+    const ids = new Set([id]);
+    const fila = [id];
+    while (fila.length) {
+      for (const f of filhasDe(fila.pop()!)) { ids.add(f.id); fila.push(f.id); }
+    }
+    return ids;
+  }, [filhasDe]);
 
   /* A primeira pasta de cima já começa aberta na árvore. */
   useEffect(() => {
@@ -345,6 +361,115 @@ export function TelaArquivos({ notificar }: { notificar: Notificar }) {
     await carregarPastas();
   }
 
+  /** Onde o item está hoje: o pai da pasta ou a pasta do arquivo. */
+  function origemDe(s: Selecao): string | null {
+    return s.tipo === 'pasta' ? s.pasta.paiId : s.documento.pastaId;
+  }
+
+  /**
+   * Leva a pasta ou o arquivo para outra pasta (null = primeiro nível, só
+   * para pastas). As regras de verdade são do servidor; aqui só se evita
+   * chamá-lo para o que certamente seria recusado.
+   */
+  async function moverItem(s: Selecao, destinoId: string | null): Promise<boolean> {
+    const nome = s.tipo === 'pasta' ? s.pasta.nome : s.documento.nome;
+    const destinoNome = destinoId ? porId.get(destinoId)?.nome ?? 'a pasta' : 'o primeiro nível';
+    if (origemDe(s) === destinoId) return false;
+    if (s.tipo === 'documento' && destinoId === null) {
+      notificar('Arquivos precisam ficar dentro de uma pasta.', 'info');
+      return false;
+    }
+    if (s.tipo === 'pasta' && destinoId && subarvoreDe(s.pasta.id).has(destinoId)) {
+      notificar('Uma pasta não pode ir para dentro dela mesma.', 'erro');
+      return false;
+    }
+
+    const res = await fetch(
+      s.tipo === 'pasta' ? `/api/documentos/pastas/${s.pasta.id}` : `/api/documentos/${s.documento.id}`,
+      {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(s.tipo === 'pasta' ? { paiId: destinoId } : { pastaId: destinoId }),
+      },
+    );
+    const dados = await res.json().catch(() => null);
+    if (!res.ok) {
+      notificar(dados?.erro ?? 'Não foi possível mover.', 'erro');
+      return false;
+    }
+
+    notificar(`"${nome}" movido para ${destinoId ? `"${destinoNome}"` : destinoNome}.`, 'ok');
+    if (s.tipo === 'pasta') {
+      trocarPasta(s.pasta.id, { paiId: destinoId });
+    } else {
+      const movido = { ...s.documento, pastaId: destinoId! };
+      setResultados((l) => l && l.map((d) => (d.id === movido.id ? movido : d)));
+      setSelecao((sel) => (sel?.tipo === 'documento' && sel.documento.id === movido.id
+        ? { tipo: 'documento', documento: movido } : sel));
+    }
+    if (destinoId) {
+      setAbertas((a) => {
+        const nova = new Set(a);
+        for (const p of caminhoDe(destinoId)) nova.add(p.id);
+        return nova;
+      });
+    }
+    await Promise.all([carregarPastas(), carregarDocumentos()]);
+    return true;
+  }
+
+  /* ── Arrastar e soltar dentro da tela ─────────────────────────────────── */
+
+  function comecarArraste(e: React.DragEvent, s: Selecao) {
+    arrastado.current = s;
+    e.dataTransfer.effectAllowed = 'move';
+    // Algum dado é obrigatório para o Firefox iniciar o arraste.
+    e.dataTransfer.setData('text/plain', s.tipo === 'pasta' ? s.pasta.nome : s.documento.nome);
+  }
+
+  function terminarArraste() {
+    arrastado.current = null;
+    setAlvoArraste(undefined);
+  }
+
+  /** Props de uma pasta (ou da raiz, com null) que aceita itens soltos sobre ela. */
+  function soltavel(destinoId: string | null) {
+    if (!completo) return {};
+    return {
+      onDragOver: (e: React.DragEvent) => {
+        const s = arrastado.current;
+        if (!s) return;
+        if (s.tipo === 'documento' && destinoId === null) return;
+        if (s.tipo === 'pasta' && destinoId && subarvoreDe(s.pasta.id).has(destinoId)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        e.dataTransfer.dropEffect = 'move';
+        if (alvoArraste !== destinoId) setAlvoArraste(destinoId);
+      },
+      onDragLeave: () => setAlvoArraste(undefined),
+      onDrop: async (e: React.DragEvent) => {
+        const s = arrastado.current;
+        if (!s) return;
+        e.preventDefault();
+        e.stopPropagation();
+        terminarArraste();
+        if (origemDe(s) === destinoId) return;
+        // Pasta leva tudo o que tem dentro: um soltar acidental faria estrago.
+        if (s.tipo === 'pasta') {
+          const destinoNome = destinoId ? porId.get(destinoId)?.nome : 'o primeiro nível';
+          const segue = await confirmar({
+            titulo: `Mover "${s.pasta.nome}"?`,
+            mensagem: `A pasta vai, com tudo o que há dentro, para ${destinoId ? `"${destinoNome}"` : destinoNome}.`,
+            confirmar: 'Mover',
+            tom: 'neutro',
+          });
+          if (!segue) return;
+        }
+        await moverItem(s, destinoId);
+      },
+    };
+  }
+
   async function enviar(arquivos: File[]) {
     if (!pastaAtual) {
       notificar('Abra uma pasta para enviar arquivos para ela.', 'info');
@@ -426,7 +551,13 @@ export function TelaArquivos({ notificar }: { notificar: Notificar }) {
         aoExcluirDocumento: excluirDocumento,
         aoDuplicarDocumento: duplicarDocumento,
         aoCompartilhar: setCompartilhando,
+        aoMover: setMovendo,
       }
+    : null;
+
+  /** O que a árvore, a lista e a grade precisam para arrastar e soltar. */
+  const arraste: Arraste | null = completo
+    ? { comecar: comecarArraste, terminar: terminarArraste, soltavel, alvo: alvoArraste }
     : null;
 
   /* ── Render ───────────────────────────────────────────────────────────── */
@@ -554,6 +685,7 @@ export function TelaArquivos({ notificar }: { notificar: Notificar }) {
                 abertas={abertas}
                 aoAbrir={abrirPasta}
                 aoNovaSubpasta={completo ? (id) => novaPasta(id) : null}
+                arraste={arraste}
                 aoAlternar={(id) => setAbertas((a) => {
                   const nova = new Set(a);
                   if (nova.has(id)) nova.delete(id); else nova.add(id);
@@ -612,15 +744,20 @@ export function TelaArquivos({ notificar }: { notificar: Notificar }) {
             </div>
           ) : (
             <div className="arq-caminho">
-              <button className="arq-caminho-item" onClick={() => abrirPasta(null)}>
+              <button
+                className={`arq-caminho-item${alvoArraste === null ? ' arq-alvo' : ''}`}
+                onClick={() => abrirPasta(null)}
+                {...soltavel(null)}
+              >
                 {nomeDaRaiz}
               </button>
               {caminho.map((p) => (
                 <span key={p.id} className="arq-caminho-parte">
                   <IconeDireita size={14} />
                   <button
-                    className={`arq-caminho-item${p.id === pastaAtual ? ' atual' : ''}`}
+                    className={`arq-caminho-item${p.id === pastaAtual ? ' atual' : ''}${alvoArraste === p.id ? ' arq-alvo' : ''}`}
                     onClick={() => abrirPasta(p.id)}
+                    {...soltavel(p.id)}
                   >
                     {p.emoji ? `${p.emoji} ` : ''}{p.nome}
                   </button>
@@ -652,6 +789,7 @@ export function TelaArquivos({ notificar }: { notificar: Notificar }) {
             <Grade
               pastas={buscando ? [] : subpastas}
               documentos={docsDaVez}
+              arraste={arraste}
               selecao={selecao}
               aoAbrirPasta={abrirPasta}
               aoSelecionar={setSelecao}
@@ -662,6 +800,7 @@ export function TelaArquivos({ notificar }: { notificar: Notificar }) {
               documentos={docsDaVez}
               mostrarLocal={buscando || aba === 'recentes'}
               caminhoDe={caminhoDe}
+              arraste={arraste}
               selecao={selecao}
               aoAbrirPasta={abrirPasta}
               aoSelecionar={setSelecao}
@@ -700,14 +839,41 @@ export function TelaArquivos({ notificar }: { notificar: Notificar }) {
           }}
         />
       )}
+
+      {movendo && pastas && (
+        <ModalMover
+          nome={movendo.tipo === 'pasta' ? movendo.pasta.nome : movendo.documento.nome}
+          ehPasta={movendo.tipo === 'pasta'}
+          origemId={origemDe(movendo)}
+          bloqueadas={movendo.tipo === 'pasta' ? subarvoreDe(movendo.pasta.id) : new Set()}
+          pastas={pastas}
+          filhasDe={filhasDe}
+          caminhoDe={caminhoDe}
+          aoFechar={() => setMovendo(null)}
+          aoMover={async (destino) => {
+            if (await moverItem(movendo, destino)) setMovendo(null);
+          }}
+        />
+      )}
     </div>
   );
 }
 
+/** Arrastar e soltar entre lista, grade, árvore e caminho. Nulo no modo só leitura. */
+type Arraste = {
+  comecar: (e: React.DragEvent, s: Selecao) => void;
+  terminar: () => void;
+  soltavel: (destinoId: string | null) => Partial<
+    Pick<React.HTMLAttributes<HTMLElement>, 'onDragOver' | 'onDragLeave' | 'onDrop'>
+  >;
+  /** Pasta destacada sob o cursor (null = raiz, undefined = nenhuma). */
+  alvo: string | null | undefined;
+};
+
 /* ══ Árvore lateral ══════════════════════════════════════════════════════ */
 
 function Arvore({
-  paiId, filhasDe, pastaAtual, abertas, aoAbrir, aoAlternar, aoNovaSubpasta,
+  paiId, filhasDe, pastaAtual, abertas, aoAbrir, aoAlternar, aoNovaSubpasta, arraste,
 }: {
   paiId: string | null;
   filhasDe: (id: string | null) => PastaUI[];
@@ -717,6 +883,7 @@ function Arvore({
   aoAlternar: (id: string) => void;
   /** Nulo no modo só leitura: o "+" de cada pasta some. */
   aoNovaSubpasta: ((paiId: string) => void) | null;
+  arraste: Arraste | null;
 }) {
   const filhas = filhasDe(paiId);
   if (filhas.length === 0) return null;
@@ -728,7 +895,10 @@ function Arvore({
         const aberta = abertas.has(p.id);
         return (
           <li key={p.id}>
-            <div className={`arq-no${pastaAtual === p.id ? ' ativo' : ''}`}>
+            <div
+              className={`arq-no${pastaAtual === p.id ? ' ativo' : ''}${arraste?.alvo === p.id ? ' arq-alvo' : ''}`}
+              {...arraste?.soltavel(p.id)}
+            >
               <button
                 className="arq-no-seta"
                 onClick={() => aoAlternar(p.id)}
@@ -737,7 +907,14 @@ function Arvore({
               >
                 {aberta ? <IconeBaixo size={14} /> : <IconeDireita size={14} />}
               </button>
-              <button className="arq-no-rotulo" onClick={() => aoAbrir(p.id)} title={p.nome}>
+              <button
+                className="arq-no-rotulo"
+                onClick={() => aoAbrir(p.id)}
+                title={p.nome}
+                draggable={Boolean(arraste)}
+                onDragStart={arraste ? (e) => arraste.comecar(e, { tipo: 'pasta', pasta: p }) : undefined}
+                onDragEnd={arraste?.terminar}
+              >
                 <IconeDePasta pasta={p} />
                 <span className="arq-no-texto">{p.nome}</span>
               </button>
@@ -761,6 +938,7 @@ function Arvore({
                 aoAbrir={aoAbrir}
                 aoAlternar={aoAlternar}
                 aoNovaSubpasta={aoNovaSubpasta}
+                arraste={arraste}
               />
             )}
           </li>
@@ -788,12 +966,14 @@ function SeloCompartilhado({ quantos }: { quantos: number }) {
 }
 
 function Tabela({
-  pastas, documentos, mostrarLocal, caminhoDe, selecao, aoAbrirPasta, aoSelecionar, carregando,
+  pastas, documentos, mostrarLocal, caminhoDe, arraste, selecao, aoAbrirPasta, aoSelecionar,
+  carregando,
 }: {
   pastas: PastaUI[];
   documentos: DocumentoUI[];
   mostrarLocal: boolean;
   caminhoDe: (id: string | null) => PastaUI[];
+  arraste: Arraste | null;
   selecao: Selecao | null;
   aoAbrirPasta: (id: string) => void;
   aoSelecionar: (s: Selecao) => void;
@@ -825,8 +1005,12 @@ function Tabela({
           {pastas.map((p) => (
             <tr
               key={p.id}
-              className={`linha-clicavel${selecao?.tipo === 'pasta' && selecao.pasta.id === p.id ? ' arq-linha-ativa' : ''}`}
+              className={`linha-clicavel${selecao?.tipo === 'pasta' && selecao.pasta.id === p.id ? ' arq-linha-ativa' : ''}${arraste?.alvo === p.id ? ' arq-alvo' : ''}`}
               onClick={() => aoAbrirPasta(p.id)}
+              draggable={Boolean(arraste)}
+              onDragStart={arraste ? (e) => arraste.comecar(e, { tipo: 'pasta', pasta: p }) : undefined}
+              onDragEnd={arraste?.terminar}
+              {...arraste?.soltavel(p.id)}
             >
               <td>
                 <span className="arq-nome-celula">
@@ -856,6 +1040,9 @@ function Tabela({
               className={`linha-clicavel${selecao?.tipo === 'documento' && selecao.documento.id === d.id ? ' arq-linha-ativa' : ''}`}
               onClick={() => aoSelecionar({ tipo: 'documento', documento: d })}
               onDoubleClick={() => window.open(`/api/documentos/${d.id}`, '_blank', 'noopener')}
+              draggable={Boolean(arraste)}
+              onDragStart={arraste ? (e) => arraste.comecar(e, { tipo: 'documento', documento: d }) : undefined}
+              onDragEnd={arraste?.terminar}
             >
               <td>
                 <span className="arq-nome-celula">
@@ -897,10 +1084,11 @@ function Tabela({
 /* ══ Grade ═══════════════════════════════════════════════════════════════ */
 
 function Grade({
-  pastas, documentos, selecao, aoAbrirPasta, aoSelecionar,
+  pastas, documentos, arraste, selecao, aoAbrirPasta, aoSelecionar,
 }: {
   pastas: PastaUI[];
   documentos: DocumentoUI[];
+  arraste: Arraste | null;
   selecao: Selecao | null;
   aoAbrirPasta: (id: string) => void;
   aoSelecionar: (s: Selecao) => void;
@@ -916,8 +1104,18 @@ function Grade({
   return (
     <div className="arq-grade">
       {pastas.map((p) => (
-        <div key={p.id} className="arq-cartao-envolto">
-          <button className="arq-cartao" onClick={() => aoAbrirPasta(p.id)}>
+        <div
+          key={p.id}
+          className={`arq-cartao-envolto${arraste?.alvo === p.id ? ' arq-alvo' : ''}`}
+          {...arraste?.soltavel(p.id)}
+        >
+          <button
+            className="arq-cartao"
+            onClick={() => aoAbrirPasta(p.id)}
+            draggable={Boolean(arraste)}
+            onDragStart={arraste ? (e) => arraste.comecar(e, { tipo: 'pasta', pasta: p }) : undefined}
+            onDragEnd={arraste?.terminar}
+          >
             <ArquivoIcone tipo="pasta" size={26} corPasta={p.cor} emoji={p.emoji} />
             <span className="arq-cartao-nome">{p.nome}</span>
             <span className="arq-cartao-meta">
@@ -940,6 +1138,9 @@ function Grade({
           className={`arq-cartao${selecao?.tipo === 'documento' && selecao.documento.id === d.id ? ' ativo' : ''}`}
           onClick={() => aoSelecionar({ tipo: 'documento', documento: d })}
           onDoubleClick={() => window.open(`/api/documentos/${d.id}`, '_blank', 'noopener')}
+          draggable={Boolean(arraste)}
+          onDragStart={arraste ? (e) => arraste.comecar(e, { tipo: 'documento', documento: d }) : undefined}
+          onDragEnd={arraste?.terminar}
         >
           <ArquivoIcone tipo={tipoVisual(d.nome, d.tipo)} size={26} />
           <span className="arq-cartao-nome">{d.nome}</span>

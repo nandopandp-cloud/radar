@@ -44,22 +44,37 @@ export async function GET(req: Request, { params }: Ctx) {
   return resposta;
 }
 
-/** Renomear. */
+/** Renomear ({ nome }) e mover para outra pasta ({ pastaId }). */
 export async function PATCH(req: Request, { params }: Ctx) {
   const { id } = await params;
   const check = await acessoCompleto();
   if ('erro' in check) return NextResponse.json({ erro: check.erro }, { status: check.codigo });
 
   const corpo = await req.json().catch(() => null);
-  const bruto = typeof corpo?.nome === 'string' ? corpo.nome.trim() : '';
-  if (!bruto) return NextResponse.json({ erro: 'Dê um nome ao arquivo.' }, { status: 400 });
-  const nome = limparNome(bruto);
+  if (!corpo || typeof corpo !== 'object') {
+    return NextResponse.json({ erro: 'JSON inválido.' }, { status: 400 });
+  }
 
-  const doc = await prisma.documento.findUnique({ where: { id }, select: { id: true } });
+  const doc = await prisma.documento.findUnique({ where: { id }, select: { nome: true } });
   if (!doc) return NextResponse.json({ erro: 'Arquivo não encontrado.' }, { status: 404 });
 
-  await prisma.documento.update({ where: { id }, data: { nome } });
-  return NextResponse.json({ ok: true, nome });
+  const dados: { nome?: string; pastaId?: string } = {};
+  if ('nome' in corpo) {
+    const bruto = typeof corpo.nome === 'string' ? corpo.nome.trim() : '';
+    if (!bruto) return NextResponse.json({ erro: 'Dê um nome ao arquivo.' }, { status: 400 });
+    dados.nome = limparNome(bruto);
+  }
+  if ('pastaId' in corpo) {
+    // Arquivo sempre mora numa pasta: o primeiro nível só aceita pastas.
+    const destino = typeof corpo.pastaId === 'string' ? corpo.pastaId : '';
+    if (!destino || !(await prisma.pasta.findUnique({ where: { id: destino }, select: { id: true } }))) {
+      return NextResponse.json({ erro: 'Escolha uma pasta de destino que exista.' }, { status: 400 });
+    }
+    dados.pastaId = destino;
+  }
+
+  await prisma.documento.update({ where: { id }, data: dados });
+  return NextResponse.json({ ok: true, nome: dados.nome ?? doc.nome, pastaId: dados.pastaId });
 }
 
 export async function DELETE(_req: Request, { params }: Ctx) {

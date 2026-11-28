@@ -3594,3 +3594,23 @@ button.agenda-item.prevista, button.lista-dia-item.prevista, button.dia-item.pre
   background: var(--marca-clara); color: var(--marca); border: 1px dashed var(--marca-borda);
 }
 .cal-celula.selecionada .ponto-prevista { box-shadow: inset 0 0 0 1.5px #fff; }
+
+/* ── Documentos: mover (janela e arrastar e soltar) ───────────────────── */
+/* Pasta sob o cursor ao arrastar um arquivo ou pasta: é para lá que ele vai. */
+.arq-alvo, .arq-no.arq-alvo, tr.arq-alvo > td {
+  background: var(--marca-clara) !important;
+  box-shadow: inset 0 0 0 2px var(--marca);
+}
+tr.arq-alvo > td { box-shadow: none; }
+.arq-cartao-envolto.arq-alvo { border-radius: 12px; }
+[draggable="true"] { -webkit-user-drag: element; }
+
+.arq-acao-larga { grid-column: 1 / -1; }
+
+.drive-item:disabled { opacity: .45; cursor: not-allowed; }
+.drive-item:disabled:hover { background: none; }
+.arq-mover-onde {
+  display: block; font-size: 11.5px; font-weight: 400; color: var(--tinta-suave);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.arq-mover-motivo { font-size: 12.5px; }

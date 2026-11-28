@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { ArquivoIcone } from '@/components/ArquivoIcone';
 import {
   IconeAbrirFora, IconeBaixar, IconeCopiar, IconeEquipe, IconeLapis, IconeLixeira, IconeMais,
-  IconePasta, IconeX,
+  IconeMover, IconePasta, IconeX,
 } from '@/components/icones';
 import {
   CORES_PASTA, dataDocumento, EMOJIS_PASTA, tamanhoDocumento, tipoVisual, validarEmoji,
@@ -35,6 +35,7 @@ export type AcoesDeEdicao = {
   aoExcluirDocumento: (d: DocumentoUI) => void;
   aoDuplicarDocumento: (d: DocumentoUI) => void;
   aoCompartilhar: (s: Selecao) => void;
+  aoMover: (s: Selecao) => void;
 };
 
 /** Detalhes e ações do que está selecionado na área de documentos. */
@@ -180,13 +181,19 @@ export function PainelArquivo({
                   >
                     <IconeLapis size={15} /> Renomear
                   </button>
+                  <button
+                    className="btn btn-secundario btn-pequeno"
+                    onClick={() => edicao.aoMover(selecao)}
+                  >
+                    <IconeMover size={15} /> Mover
+                  </button>
+                  <button
+                    className="btn btn-perigo btn-pequeno"
+                    onClick={() => edicao.aoExcluirPasta(selecao.pasta)}
+                  >
+                    <IconeLixeira size={15} /> Excluir
+                  </button>
                 </div>
-                <button
-                  className="btn btn-perigo btn-pequeno btn-bloco"
-                  onClick={() => edicao.aoExcluirPasta(selecao.pasta)}
-                >
-                  <IconeLixeira size={15} /> Excluir pasta
-                </button>
               </>
             )}
           </>
@@ -228,7 +235,13 @@ export function PainelArquivo({
                     <IconeLapis size={15} /> Renomear
                   </button>
                   <button
-                    className="btn btn-perigo btn-pequeno"
+                    className="btn btn-secundario btn-pequeno"
+                    onClick={() => edicao.aoMover(selecao)}
+                  >
+                    <IconeMover size={15} /> Mover
+                  </button>
+                  <button
+                    className="btn btn-perigo btn-pequeno arq-acao-larga"
                     onClick={() => edicao.aoExcluirDocumento(selecao.documento)}
                   >
                     <IconeLixeira size={15} /> Excluir

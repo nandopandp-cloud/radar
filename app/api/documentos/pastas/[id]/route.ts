@@ -10,31 +10,54 @@ export const dynamic = 'force-dynamic';
 type Ctx = { params: Promise<{ id: string }> };
 
 /**
- * Renomear e personalizar. Cada campo é opcional: { nome }, { cor } e
- * { emoji } mudam só o que vier; cor ou emoji nulos voltam ao padrão.
+ * Renomear, mover e personalizar. Cada campo é opcional: { nome }, { paiId },
+ * { cor } e { emoji } mudam só o que vier. paiId nulo leva a pasta para o
+ * primeiro nível; cor ou emoji nulos voltam ao padrão.
  */
 export async function PATCH(req: Request, { params }: Ctx) {
   const { id } = await params;
   const check = await acessoCompleto();
   if ('erro' in check) return NextResponse.json({ erro: check.erro }, { status: check.codigo });
 
-  const pasta = await prisma.pasta.findUnique({ where: { id }, select: { paiId: true } });
+  const pasta = await prisma.pasta.findUnique({ where: { id }, select: { nome: true, paiId: true } });
   if (!pasta) return NextResponse.json({ erro: 'Pasta não encontrada.' }, { status: 404 });
 
   const corpo = await req.json().catch(() => null);
   if (!corpo || typeof corpo !== 'object') {
     return NextResponse.json({ erro: 'JSON inválido.' }, { status: 400 });
   }
-  const dados: { nome?: string; cor?: string | null; emoji?: string | null } = {};
+  const dados: { nome?: string; paiId?: string | null; cor?: string | null; emoji?: string | null } = {};
 
   if ('nome' in corpo) {
     const nome = typeof corpo.nome === 'string' ? corpo.nome.trim() : '';
     const invalido = validarNomePasta(nome);
     if (invalido) return NextResponse.json({ erro: invalido }, { status: 400 });
-    if (await nomeOcupado(pasta.paiId, nome, id)) {
-      return NextResponse.json({ erro: `Já existe uma pasta "${nome}" aqui.` }, { status: 409 });
-    }
     dados.nome = nome;
+  }
+  if ('paiId' in corpo) {
+    const destino = typeof corpo.paiId === 'string' && corpo.paiId ? corpo.paiId : null;
+    if (destino) {
+      if (!(await prisma.pasta.findUnique({ where: { id: destino }, select: { id: true } }))) {
+        return NextResponse.json({ erro: 'A pasta de destino não existe mais.' }, { status: 404 });
+      }
+      // A própria pasta ou qualquer coisa abaixo dela criaria um ciclo na árvore.
+      if ((await idsDaSubarvore(id)).includes(destino)) {
+        return NextResponse.json(
+          { erro: 'Uma pasta não pode ir para dentro dela mesma nem de uma subpasta sua.' },
+          { status: 400 },
+        );
+      }
+    }
+    dados.paiId = destino;
+  }
+  // Nome e lugar finais não podem repetir uma pasta irmã.
+  const nomeFinal = dados.nome ?? pasta.nome;
+  const paiFinal = 'paiId' in dados ? dados.paiId ?? null : pasta.paiId;
+  if ((dados.nome !== undefined || 'paiId' in dados) && await nomeOcupado(paiFinal, nomeFinal, id)) {
+    return NextResponse.json(
+      { erro: `Já existe uma pasta "${nomeFinal}" ${'paiId' in dados ? 'no destino' : 'aqui'}.` },
+      { status: 409 },
+    );
   }
   if ('cor' in corpo) {
     if (corpo.cor !== null && !CORES_PASTA.some((c) => c.id === corpo.cor)) {
