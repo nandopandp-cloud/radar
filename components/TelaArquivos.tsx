@@ -4,11 +4,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArquivoIcone } from '@/components/ArquivoIcone';
 import { ModalCompartilhar } from '@/components/ModalCompartilhar';
 import { ModalMover } from '@/components/ModalMover';
+import { PopoverAparencia } from '@/components/PopoverAparencia';
 import { PainelArquivo, type AcoesDeEdicao, type Selecao } from '@/components/PainelArquivo';
 import { useDialogo } from '@/components/Dialogo';
 import {
   IconeBaixo, IconeBusca, IconeDireita, IconeEnviar, IconeEquipe, IconeGrade, IconeLista,
-  IconeMais, IconeMaisTres, IconeRelogio,
+  IconeMais, IconeMaisTres, IconePaleta, IconeRelogio,
 } from '@/components/icones';
 import {
   dataDocumento, MAXIMO_POR_ENVIO, tamanhoDocumento, TAMANHO_MAXIMO_DOCUMENTO,
@@ -52,6 +53,8 @@ export function TelaArquivos({ notificar }: { notificar: Notificar }) {
   const [arrastando, setArrastando] = useState(false);
   const [compartilhando, setCompartilhando] = useState<Selecao | null>(null);
   const [movendo, setMovendo] = useState<Selecao | null>(null);
+  /** Balão rápido de cor e emoji: qual pasta e onde ele abre na tela. */
+  const [aparencia, setAparencia] = useState<{ pastaId: string; x: number; y: number } | null>(null);
   /** O que está sendo arrastado dentro da tela (não confundir com arquivos do computador). */
   const arrastado = useRef<Selecao | null>(null);
   /** Pasta sob o cursor durante o arraste, para destacá-la. Null = raiz. */
@@ -555,6 +558,11 @@ export function TelaArquivos({ notificar }: { notificar: Notificar }) {
       }
     : null;
 
+  /** Abre o balão de cor e emoji num ponto da tela. Nulo no modo só leitura. */
+  const abrirAparencia: AbrirAparencia | null = completo
+    ? (pasta, ponto) => setAparencia({ pastaId: pasta.id, ...ponto })
+    : null;
+
   /** O que a árvore, a lista e a grade precisam para arrastar e soltar. */
   const arraste: Arraste | null = completo
     ? { comecar: comecarArraste, terminar: terminarArraste, soltavel, alvo: alvoArraste }
@@ -685,6 +693,7 @@ export function TelaArquivos({ notificar }: { notificar: Notificar }) {
                 abertas={abertas}
                 aoAbrir={abrirPasta}
                 aoNovaSubpasta={completo ? (id) => novaPasta(id) : null}
+                aoAparencia={abrirAparencia}
                 arraste={arraste}
                 aoAlternar={(id) => setAbertas((a) => {
                   const nova = new Set(a);
@@ -790,6 +799,7 @@ export function TelaArquivos({ notificar }: { notificar: Notificar }) {
               pastas={buscando ? [] : subpastas}
               documentos={docsDaVez}
               arraste={arraste}
+              aoAparencia={abrirAparencia}
               selecao={selecao}
               aoAbrirPasta={abrirPasta}
               aoSelecionar={setSelecao}
@@ -801,6 +811,7 @@ export function TelaArquivos({ notificar }: { notificar: Notificar }) {
               mostrarLocal={buscando || aba === 'recentes'}
               caminhoDe={caminhoDe}
               arraste={arraste}
+              aoAparencia={abrirAparencia}
               selecao={selecao}
               aoAbrirPasta={abrirPasta}
               aoSelecionar={setSelecao}
@@ -840,6 +851,15 @@ export function TelaArquivos({ notificar }: { notificar: Notificar }) {
         />
       )}
 
+      {aparencia && porId.get(aparencia.pastaId) && (
+        <PopoverAparencia
+          pasta={porId.get(aparencia.pastaId)!}
+          ancora={{ x: aparencia.x, y: aparencia.y }}
+          aoMudar={(m) => personalizar(porId.get(aparencia.pastaId)!, m)}
+          aoFechar={() => setAparencia(null)}
+        />
+      )}
+
       {movendo && pastas && (
         <ModalMover
           nome={movendo.tipo === 'pasta' ? movendo.pasta.nome : movendo.documento.nome}
@@ -859,6 +879,20 @@ export function TelaArquivos({ notificar }: { notificar: Notificar }) {
   );
 }
 
+/** Abre o balão de cor e emoji da pasta no ponto indicado da tela. */
+type AbrirAparencia = (pasta: PastaUI, ponto: { x: number; y: number }) => void;
+
+/** Botão direito sobre uma pasta abre o balão onde o cursor está. */
+function menuDeContexto(aoAparencia: AbrirAparencia | null, pasta: PastaUI) {
+  if (!aoAparencia) return {};
+  return {
+    onContextMenu: (e: React.MouseEvent) => {
+      e.preventDefault();
+      aoAparencia(pasta, { x: e.clientX, y: e.clientY });
+    },
+  };
+}
+
 /** Arrastar e soltar entre lista, grade, árvore e caminho. Nulo no modo só leitura. */
 type Arraste = {
   comecar: (e: React.DragEvent, s: Selecao) => void;
@@ -873,7 +907,7 @@ type Arraste = {
 /* ══ Árvore lateral ══════════════════════════════════════════════════════ */
 
 function Arvore({
-  paiId, filhasDe, pastaAtual, abertas, aoAbrir, aoAlternar, aoNovaSubpasta, arraste,
+  paiId, filhasDe, pastaAtual, abertas, aoAbrir, aoAlternar, aoNovaSubpasta, aoAparencia, arraste,
 }: {
   paiId: string | null;
   filhasDe: (id: string | null) => PastaUI[];
@@ -883,6 +917,7 @@ function Arvore({
   aoAlternar: (id: string) => void;
   /** Nulo no modo só leitura: o "+" de cada pasta some. */
   aoNovaSubpasta: ((paiId: string) => void) | null;
+  aoAparencia: AbrirAparencia | null;
   arraste: Arraste | null;
 }) {
   const filhas = filhasDe(paiId);
@@ -898,6 +933,7 @@ function Arvore({
             <div
               className={`arq-no${pastaAtual === p.id ? ' ativo' : ''}${arraste?.alvo === p.id ? ' arq-alvo' : ''}`}
               {...arraste?.soltavel(p.id)}
+              {...menuDeContexto(aoAparencia, p)}
             >
               <button
                 className="arq-no-seta"
@@ -918,6 +954,19 @@ function Arvore({
                 <IconeDePasta pasta={p} />
                 <span className="arq-no-texto">{p.nome}</span>
               </button>
+              {aoAparencia && (
+                <button
+                  className="btn-icone arq-no-mais"
+                  onClick={(e) => {
+                    const r = e.currentTarget.getBoundingClientRect();
+                    aoAparencia(p, { x: r.left, y: r.bottom + 6 });
+                  }}
+                  aria-label={`Cor e emoji de ${p.nome}`}
+                  title="Cor e emoji (ou clique com o botão direito na pasta)"
+                >
+                  <IconePaleta size={14} />
+                </button>
+              )}
               {aoNovaSubpasta && (
                 <button
                   className="btn-icone arq-no-mais"
@@ -938,6 +987,7 @@ function Arvore({
                 aoAbrir={aoAbrir}
                 aoAlternar={aoAlternar}
                 aoNovaSubpasta={aoNovaSubpasta}
+                aoAparencia={aoAparencia}
                 arraste={arraste}
               />
             )}
@@ -966,14 +1016,15 @@ function SeloCompartilhado({ quantos }: { quantos: number }) {
 }
 
 function Tabela({
-  pastas, documentos, mostrarLocal, caminhoDe, arraste, selecao, aoAbrirPasta, aoSelecionar,
-  carregando,
+  pastas, documentos, mostrarLocal, caminhoDe, arraste, aoAparencia, selecao, aoAbrirPasta,
+  aoSelecionar, carregando,
 }: {
   pastas: PastaUI[];
   documentos: DocumentoUI[];
   mostrarLocal: boolean;
   caminhoDe: (id: string | null) => PastaUI[];
   arraste: Arraste | null;
+  aoAparencia: AbrirAparencia | null;
   selecao: Selecao | null;
   aoAbrirPasta: (id: string) => void;
   aoSelecionar: (s: Selecao) => void;
@@ -1011,6 +1062,7 @@ function Tabela({
               onDragStart={arraste ? (e) => arraste.comecar(e, { tipo: 'pasta', pasta: p }) : undefined}
               onDragEnd={arraste?.terminar}
               {...arraste?.soltavel(p.id)}
+              {...menuDeContexto(aoAparencia, p)}
             >
               <td>
                 <span className="arq-nome-celula">
@@ -1084,11 +1136,12 @@ function Tabela({
 /* ══ Grade ═══════════════════════════════════════════════════════════════ */
 
 function Grade({
-  pastas, documentos, arraste, selecao, aoAbrirPasta, aoSelecionar,
+  pastas, documentos, arraste, aoAparencia, selecao, aoAbrirPasta, aoSelecionar,
 }: {
   pastas: PastaUI[];
   documentos: DocumentoUI[];
   arraste: Arraste | null;
+  aoAparencia: AbrirAparencia | null;
   selecao: Selecao | null;
   aoAbrirPasta: (id: string) => void;
   aoSelecionar: (s: Selecao) => void;
@@ -1108,6 +1161,7 @@ function Grade({
           key={p.id}
           className={`arq-cartao-envolto${arraste?.alvo === p.id ? ' arq-alvo' : ''}`}
           {...arraste?.soltavel(p.id)}
+          {...menuDeContexto(aoAparencia, p)}
         >
           <button
             className="arq-cartao"

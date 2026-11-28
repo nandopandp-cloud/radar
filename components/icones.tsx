@@ -741,3 +741,13 @@ export const IconeMarcador = ({ size = 19, className }: P) => (
     <path d="M6.5 4.5h11a1 1 0 0 1 1 1v14l-6.5-4-6.5 4v-14a1 1 0 0 1 1-1z" />
   </svg>
 );
+
+/** Paleta de pintor — atalho para trocar a cor e o emoji de uma pasta. */
+export const IconePaleta = ({ size = 19, className }: P) => (
+  <svg {...base(size)} className={className}>
+    <path d="M12 3a9 9 0 1 0 0 18c1.4 0 2-1 2-2 0-.6-.3-1.1-.6-1.5-.3-.4-.5-.8-.5-1.3 0-1 .8-1.7 1.8-1.7H17a4 4 0 0 0 4-4c0-4.1-4-7.5-9-7.5Z" />
+    <circle cx="7.5" cy="11" r="1.1" />
+    <circle cx="10" cy="7" r="1.1" />
+    <circle cx="14.5" cy="7" r="1.1" />
+  </svg>
+);

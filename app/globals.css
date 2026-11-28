@@ -3614,3 +3614,27 @@ tr.arq-alvo > td { box-shadow: none; }
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .arq-mover-motivo { font-size: 12.5px; }
+
+/* ── Documentos: balão rápido de cor e emoji ──────────────────────────── */
+.arq-popover {
+  position: fixed; z-index: 60; background: var(--superficie);
+  border: 1px solid var(--borda); border-radius: 12px; padding: 12px;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, .18); animation: surgir .12s ease-out;
+}
+.arq-popover-titulo {
+  font-size: 12.5px; font-weight: 700; color: var(--tinta); margin-bottom: 10px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.arq-popover-sub {
+  display: flex; justify-content: space-between; align-items: center;
+  font-size: 11.5px; text-transform: uppercase; letter-spacing: .05em;
+  color: var(--tinta-tenue); font-weight: 600; margin: 12px 0 6px;
+}
+.arq-popover-remover {
+  background: none; border: none; padding: 0; font: inherit; text-transform: none;
+  letter-spacing: 0; color: var(--marca); cursor: pointer; font-weight: 600;
+}
+.arq-popover-emojis { grid-template-columns: repeat(8, 1fr); max-height: 168px; overflow-y: auto; }
+.arq-popover-emojis .arq-emoji { font-size: 17px; padding: 5px 0; }
+/* Dois botões de atalho na árvore: menos recuo entre eles. */
+.arq-no .arq-no-mais + .arq-no-mais { margin-left: -4px; }
