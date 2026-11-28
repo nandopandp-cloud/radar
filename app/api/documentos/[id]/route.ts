@@ -1,7 +1,9 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { ehTipoPerigoso, limparNome } from '@/lib/anexos';
-import { acessoADocumentos, apagarChaves } from '@/lib/documentos-servidor';
+import {
+  acessoADocumentos, acessoCompleto, apagarSeSemUso, enxergaDocumento, escopoDe,
+} from '@/lib/documentos-servidor';
 import { linkDeLeitura } from '@/lib/r2';
 
 export const dynamic = 'force-dynamic';
@@ -20,9 +22,14 @@ export async function GET(req: Request, { params }: Ctx) {
 
   const doc = await prisma.documento.findUnique({
     where: { id },
-    select: { nome: true, tipo: true, chave: true },
+    select: { id: true, pastaId: true, nome: true, tipo: true, chave: true },
   });
   if (!doc) return NextResponse.json({ erro: 'Arquivo não encontrado.' }, { status: 404 });
+
+  const escopo = check.modo === 'compartilhado' ? await escopoDe(check.sessao.sub) : null;
+  if (!enxergaDocumento(escopo, doc)) {
+    return NextResponse.json({ erro: 'Este arquivo não foi compartilhado com você.' }, { status: 403 });
+  }
 
   const perigoso = ehTipoPerigoso(doc.tipo);
   const baixar = new URL(req.url).searchParams.get('baixar') === '1';
@@ -40,7 +47,7 @@ export async function GET(req: Request, { params }: Ctx) {
 /** Renomear. */
 export async function PATCH(req: Request, { params }: Ctx) {
   const { id } = await params;
-  const check = await acessoADocumentos();
+  const check = await acessoCompleto();
   if ('erro' in check) return NextResponse.json({ erro: check.erro }, { status: check.codigo });
 
   const corpo = await req.json().catch(() => null);
@@ -57,13 +64,13 @@ export async function PATCH(req: Request, { params }: Ctx) {
 
 export async function DELETE(_req: Request, { params }: Ctx) {
   const { id } = await params;
-  const check = await acessoADocumentos();
+  const check = await acessoCompleto();
   if ('erro' in check) return NextResponse.json({ erro: check.erro }, { status: check.codigo });
 
   const doc = await prisma.documento.findUnique({ where: { id }, select: { chave: true } });
   if (!doc) return NextResponse.json({ erro: 'Arquivo não encontrado.' }, { status: 404 });
 
   await prisma.documento.delete({ where: { id } });
-  await apagarChaves([doc.chave]);
+  await apagarSeSemUso([doc.chave]);
   return NextResponse.json({ ok: true });
 }

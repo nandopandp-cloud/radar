@@ -1,30 +1,54 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { validarNomePasta } from '@/lib/documentos';
-import { acessoADocumentos, listarPastas, nomeOcupado } from '@/lib/documentos-servidor';
+import {
+  acessoADocumentos, acessoCompleto, escopoDe, listarPastas, nomeOcupado, paraUI, SELECT_DOCUMENTO,
+} from '@/lib/documentos-servidor';
 
 export const dynamic = 'force-dynamic';
 
 /**
  * A árvore inteira de uma vez, plana (cada pasta com seu paiId): a tela monta
- * a hierarquia. Junto vai o total armazenado, para a barra de uso.
+ * a hierarquia. No modo completo vai junto o total armazenado; no modo
+ * compartilhado, só o que foi compartilhado — pastas com o que há abaixo
+ * delas e, em `avulsos`, arquivos compartilhados um a um.
  */
 export async function GET() {
   const check = await acessoADocumentos();
   if ('erro' in check) return NextResponse.json({ erro: check.erro }, { status: check.codigo });
+
+  if (check.modo === 'compartilhado') {
+    const escopo = await escopoDe(check.sessao.sub);
+    const [pastas, avulsos] = await Promise.all([
+      listarPastas(escopo),
+      prisma.documento.findMany({
+        where: { id: { in: [...escopo.documentos] }, pastaId: { notIn: [...escopo.pastas] } },
+        select: SELECT_DOCUMENTO,
+        orderBy: { nome: 'asc' },
+      }),
+    ]);
+    return NextResponse.json({
+      modo: check.modo,
+      pastas,
+      avulsos: avulsos.map((d) => ({ ...paraUI(d), compartilhadoCom: 0 })),
+      armazenamento: null,
+    });
+  }
 
   const [pastas, total] = await Promise.all([
     listarPastas(),
     prisma.documento.aggregate({ _sum: { tamanho: true }, _count: { _all: true } }),
   ]);
   return NextResponse.json({
+    modo: check.modo,
     pastas,
+    avulsos: [],
     armazenamento: { bytes: total._sum.tamanho ?? 0, arquivos: total._count._all },
   });
 }
 
 export async function POST(req: Request) {
-  const check = await acessoADocumentos();
+  const check = await acessoCompleto();
   if ('erro' in check) return NextResponse.json({ erro: check.erro }, { status: check.codigo });
 
   const corpo = await req.json().catch(() => null);

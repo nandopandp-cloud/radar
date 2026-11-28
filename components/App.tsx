@@ -48,8 +48,8 @@ export function App({ sessao }: { sessao: SessaoUI }) {
     abaDaUrl && (ABAS as string[]).includes(abaDaUrl)
       // Abas restritas a admin não valem para analista, nem vindas da URL.
       && !(['painel', 'alertas', 'equipe'].includes(abaDaUrl) && sessao.perfil !== 'ADMIN')
-      // "Meus arquivos" ainda está em avaliação: vale só para quem foi liberado.
-      && !(abaDaUrl === 'arquivos' && !sessao.recursosExperimentais)
+      // Documentos: só para quem tem a área liberada ou recebeu algo compartilhado.
+      && !(abaDaUrl === 'arquivos' && !sessao.documentos)
       ? (abaDaUrl as Aba)
       : abaPadrao;
 
@@ -265,8 +265,8 @@ export function App({ sessao }: { sessao: SessaoUI }) {
           aoNovaDemanda={abrirNova}
           aoMoverDemanda={moverDemanda}
         />
-      ) : aba === 'arquivos' && sessao.recursosExperimentais ? (
-        <TelaArquivos sessao={sessao} notificar={notificar} />
+      ) : aba === 'arquivos' && sessao.documentos ? (
+        <TelaArquivos notificar={notificar} />
       ) : aba === 'alertas' && sessao.perfil === 'ADMIN' ? (
         <TelaAlertas sessao={sessao} notificar={notificar} aoDisparar={carregar} />
       ) : aba === 'perfil' ? (

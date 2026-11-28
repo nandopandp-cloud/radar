@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import {
-  acessoADocumentos, confirmarDocumentos, paraUI, SELECT_DOCUMENTO,
+  acessoADocumentos, acessoCompleto, confirmarDocumentos, escopoDe, paraUI, SELECT_DOCUMENTO,
 } from '@/lib/documentos-servidor';
 import { MAXIMO_POR_ENVIO } from '@/lib/documentos';
 import { registrarAtividade } from '@/lib/registrar-atividade';
@@ -13,41 +13,55 @@ export const dynamic = 'force-dynamic';
  *   ?pastaId=<id>  os arquivos de uma pasta
  *   ?busca=<texto> arquivos de qualquer pasta cujo nome contém o texto
  *   ?recentes=1    os últimos que entraram
+ *
+ * No modo compartilhado, tudo se limita ao que foi compartilhado com a pessoa.
  */
 export async function GET(req: Request) {
   const check = await acessoADocumentos();
   if ('erro' in check) return NextResponse.json({ erro: check.erro }, { status: check.codigo });
+
+  const escopo = check.modo === 'compartilhado' ? await escopoDe(check.sessao.sub) : null;
+  const visiveis = escopo
+    ? { OR: [{ pastaId: { in: [...escopo.pastas] } }, { id: { in: [...escopo.documentos] } }] }
+    : {};
+  // Quem só recebeu compartilhamentos não vê com quantos outros o item foi dividido.
+  const paraTela = (d: Parameters<typeof paraUI>[0]) =>
+    escopo ? { ...paraUI(d), compartilhadoCom: 0 } : paraUI(d);
 
   const params = new URL(req.url).searchParams;
   const pastaId = params.get('pastaId');
   const busca = params.get('busca')?.trim();
 
   if (pastaId) {
+    if (escopo && !escopo.pastas.has(pastaId)) {
+      return NextResponse.json({ erro: 'Esta pasta não foi compartilhada com você.' }, { status: 403 });
+    }
     const docs = await prisma.documento.findMany({
       where: { pastaId },
       select: SELECT_DOCUMENTO,
       orderBy: { nome: 'asc' },
     });
-    return NextResponse.json(docs.map(paraUI));
+    return NextResponse.json(docs.map(paraTela));
   }
 
   if (busca) {
     const docs = await prisma.documento.findMany({
-      where: { nome: { contains: busca, mode: 'insensitive' } },
+      where: { nome: { contains: busca, mode: 'insensitive' }, ...visiveis },
       select: SELECT_DOCUMENTO,
       orderBy: { modificadoEm: 'desc' },
       take: 200,
     });
-    return NextResponse.json(docs.map(paraUI));
+    return NextResponse.json(docs.map(paraTela));
   }
 
   if (params.get('recentes')) {
     const docs = await prisma.documento.findMany({
+      where: visiveis,
       select: SELECT_DOCUMENTO,
       orderBy: { criadoEm: 'desc' },
       take: 50,
     });
-    return NextResponse.json(docs.map(paraUI));
+    return NextResponse.json(docs.map(paraTela));
   }
 
   return NextResponse.json({ erro: 'Informe a pasta, a busca ou ?recentes=1.' }, { status: 400 });
@@ -55,7 +69,7 @@ export async function GET(req: Request) {
 
 /** Registra na pasta os arquivos que o navegador já subiu ao R2. */
 export async function POST(req: Request) {
-  const check = await acessoADocumentos();
+  const check = await acessoCompleto();
   if ('erro' in check) return NextResponse.json({ erro: check.erro }, { status: check.codigo });
 
   const corpo = await req.json().catch(() => null);

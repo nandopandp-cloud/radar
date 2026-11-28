@@ -28,6 +28,7 @@
  *   --ignorar "Trash"                    caminho, a partir da origem, que fica
  *                                        de fora (pode repetir)
  *   --criar-destino                      cria as pastas do destino que faltarem
+ *   --simultaneos 12                     envios em paralelo (padrão 4, máximo 32)
  *   --aplicar                            grava de fato
  *
  * Os arquivos "<nome>-info.json" que o Google Takeout põe ao lado de cada
@@ -43,7 +44,9 @@ import { PrismaClient } from '@prisma/client';
 import { AwsClient } from 'aws4fetch';
 
 const AUTOR = 'Migração do Google Drive';
-const SIMULTANEOS = 4;
+/** Envios em paralelo. Com dezenas de milhares de arquivos pequenos, o gargalo
+ * é a ida e volta de cada um (R2 + banco), não a banda: subir isto acelera. */
+const SIMULTANEOS = Math.max(1, Math.min(32, Number(process.argv[process.argv.indexOf('--simultaneos') + 1]) || 4));
 /** O tamanho fica numa coluna Int; acima disso o arquivo é listado para tratar à parte. */
 const MAXIMO_BYTES = 2_147_483_647;
 /** Atalhos do Google Drive para computador: apontam para o Docs/Sheets online, sem conteúdo. */

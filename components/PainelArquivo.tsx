@@ -1,11 +1,14 @@
 'use client';
 
+import { useState } from 'react';
 import { ArquivoIcone } from '@/components/ArquivoIcone';
 import {
-  IconeAbrirFora, IconeBaixar, IconeLapis, IconeLixeira, IconeMais, IconePasta, IconeX,
+  IconeAbrirFora, IconeBaixar, IconeCopiar, IconeEquipe, IconeLapis, IconeLixeira, IconeMais,
+  IconePasta, IconeX,
 } from '@/components/icones';
 import {
-  dataDocumento, tamanhoDocumento, tipoVisual, type DocumentoUI, type PastaUI,
+  CORES_PASTA, dataDocumento, EMOJIS_PASTA, tamanhoDocumento, tipoVisual, validarEmoji,
+  type DocumentoUI, type PastaUI,
 } from '@/lib/documentos';
 
 export type Selecao =
@@ -21,6 +24,19 @@ const ROTULO_TIPO: Record<string, string> = {
   outro: 'Arquivo',
 };
 
+/** Ações que só existem para quem tem a área inteira. Ausentes = só leitura. */
+export type AcoesDeEdicao = {
+  aoNovaSubpasta: (paiId: string) => void;
+  aoRenomearPasta: (p: PastaUI) => void;
+  aoExcluirPasta: (p: PastaUI) => void;
+  aoDuplicarPasta: (p: PastaUI) => void;
+  aoPersonalizar: (p: PastaUI, mudanca: { cor?: string | null; emoji?: string | null }) => void;
+  aoRenomearDocumento: (d: DocumentoUI) => void;
+  aoExcluirDocumento: (d: DocumentoUI) => void;
+  aoDuplicarDocumento: (d: DocumentoUI) => void;
+  aoCompartilhar: (s: Selecao) => void;
+};
+
 /** Detalhes e ações do que está selecionado na área de documentos. */
 export function PainelArquivo({
   selecao,
@@ -28,27 +44,20 @@ export function PainelArquivo({
   totais,
   aoFechar,
   aoAbrirPasta,
-  aoNovaSubpasta,
-  aoRenomearPasta,
-  aoExcluirPasta,
-  aoRenomearDocumento,
-  aoExcluirDocumento,
+  edicao,
 }: {
   selecao: Selecao;
-  /** Pastas acima do item, da raiz até a que o contém. */
+  /** Pastas acima do item, da raiz visível até a que o contém. */
   caminho: PastaUI[];
   totais: { subpastas: number; arquivos: number } | null;
   aoFechar: () => void;
   aoAbrirPasta: (id: string) => void;
-  aoNovaSubpasta: (paiId: string) => void;
-  aoRenomearPasta: (p: PastaUI) => void;
-  aoExcluirPasta: (p: PastaUI) => void;
-  aoRenomearDocumento: (d: DocumentoUI) => void;
-  aoExcluirDocumento: (d: DocumentoUI) => void;
+  edicao: AcoesDeEdicao | null;
 }) {
   const ehPasta = selecao.tipo === 'pasta';
   const nome = ehPasta ? selecao.pasta.nome : selecao.documento.nome;
   const tipo = ehPasta ? 'pasta' : tipoVisual(selecao.documento.nome, selecao.documento.tipo);
+  const compartilhadoCom = ehPasta ? selecao.pasta.compartilhadaCom : selecao.documento.compartilhadoCom;
 
   const localizacao = (
     <dd>
@@ -65,7 +74,12 @@ export function PainelArquivo({
   return (
     <aside className="arq-painel">
       <div className="arq-painel-topo">
-        <ArquivoIcone tipo={tipo} size={ehPasta ? 22 : 20} />
+        <ArquivoIcone
+          tipo={tipo}
+          size={ehPasta ? 22 : 20}
+          corPasta={ehPasta ? selecao.pasta.cor : null}
+          emoji={ehPasta ? selecao.pasta.emoji : null}
+        />
         <div className="arq-painel-nome">
           <div className="arq-painel-titulo" title={nome}>{nome}</div>
           <div className="arq-painel-sub">
@@ -113,6 +127,21 @@ export function PainelArquivo({
             <dd>{dataDocumento(selecao.documento.criadoEm)}</dd>
           </dl>
         )}
+
+        {edicao && compartilhadoCom > 0 && (
+          <p className="arq-compartilhado-aviso">
+            <IconeEquipe size={15} /> Compartilhado com {compartilhadoCom}{' '}
+            {compartilhadoCom === 1 ? 'pessoa' : 'pessoas'}
+          </p>
+        )}
+
+        {edicao && selecao.tipo === 'pasta' && (
+          <Aparencia
+            key={selecao.pasta.id}
+            pasta={selecao.pasta}
+            aoMudar={(m) => edicao.aoPersonalizar(selecao.pasta, m)}
+          />
+        )}
       </div>
 
       <div className="arq-painel-acoes">
@@ -124,26 +153,42 @@ export function PainelArquivo({
             >
               <IconePasta size={16} /> Abrir pasta
             </button>
-            <button
-              className="btn btn-secundario btn-bloco"
-              onClick={() => aoNovaSubpasta(selecao.pasta.id)}
-            >
-              <IconeMais size={16} /> Nova subpasta
-            </button>
-            <div className="arq-acoes-grade">
-              <button
-                className="btn btn-secundario btn-pequeno"
-                onClick={() => aoRenomearPasta(selecao.pasta)}
-              >
-                <IconeLapis size={15} /> Renomear
-              </button>
-              <button
-                className="btn btn-perigo btn-pequeno"
-                onClick={() => aoExcluirPasta(selecao.pasta)}
-              >
-                <IconeLixeira size={15} /> Excluir
-              </button>
-            </div>
+            {edicao && (
+              <>
+                <div className="arq-acoes-grade">
+                  <button
+                    className="btn btn-secundario btn-pequeno"
+                    onClick={() => edicao.aoNovaSubpasta(selecao.pasta.id)}
+                  >
+                    <IconeMais size={15} /> Subpasta
+                  </button>
+                  <button
+                    className="btn btn-secundario btn-pequeno"
+                    onClick={() => edicao.aoCompartilhar(selecao)}
+                  >
+                    <IconeEquipe size={15} /> Compartilhar
+                  </button>
+                  <button
+                    className="btn btn-secundario btn-pequeno"
+                    onClick={() => edicao.aoDuplicarPasta(selecao.pasta)}
+                  >
+                    <IconeCopiar size={15} /> Duplicar
+                  </button>
+                  <button
+                    className="btn btn-secundario btn-pequeno"
+                    onClick={() => edicao.aoRenomearPasta(selecao.pasta)}
+                  >
+                    <IconeLapis size={15} /> Renomear
+                  </button>
+                </div>
+                <button
+                  className="btn btn-perigo btn-pequeno btn-bloco"
+                  onClick={() => edicao.aoExcluirPasta(selecao.pasta)}
+                >
+                  <IconeLixeira size={15} /> Excluir pasta
+                </button>
+              </>
+            )}
           </>
         ) : (
           <>
@@ -161,23 +206,126 @@ export function PainelArquivo({
             >
               <IconeBaixar size={16} /> Baixar
             </a>
-            <div className="arq-acoes-grade">
-              <button
-                className="btn btn-secundario btn-pequeno"
-                onClick={() => aoRenomearDocumento(selecao.documento)}
-              >
-                <IconeLapis size={15} /> Renomear
-              </button>
-              <button
-                className="btn btn-perigo btn-pequeno"
-                onClick={() => aoExcluirDocumento(selecao.documento)}
-              >
-                <IconeLixeira size={15} /> Excluir
-              </button>
-            </div>
+            {edicao && (
+              <>
+                <div className="arq-acoes-grade">
+                  <button
+                    className="btn btn-secundario btn-pequeno"
+                    onClick={() => edicao.aoCompartilhar(selecao)}
+                  >
+                    <IconeEquipe size={15} /> Compartilhar
+                  </button>
+                  <button
+                    className="btn btn-secundario btn-pequeno"
+                    onClick={() => edicao.aoDuplicarDocumento(selecao.documento)}
+                  >
+                    <IconeCopiar size={15} /> Duplicar
+                  </button>
+                  <button
+                    className="btn btn-secundario btn-pequeno"
+                    onClick={() => edicao.aoRenomearDocumento(selecao.documento)}
+                  >
+                    <IconeLapis size={15} /> Renomear
+                  </button>
+                  <button
+                    className="btn btn-perigo btn-pequeno"
+                    onClick={() => edicao.aoExcluirDocumento(selecao.documento)}
+                  >
+                    <IconeLixeira size={15} /> Excluir
+                  </button>
+                </div>
+              </>
+            )}
           </>
         )}
       </div>
     </aside>
+  );
+}
+
+/* ══ Cor e emoji da pasta ════════════════════════════════════════════════ */
+
+function Aparencia({
+  pasta,
+  aoMudar,
+}: {
+  pasta: PastaUI;
+  aoMudar: (m: { cor?: string | null; emoji?: string | null }) => void;
+}) {
+  const [emojis, setEmojis] = useState(false);
+  const [proprio, setProprio] = useState('');
+  const corAtual = pasta.cor ?? 'azul';
+  const erroProprio = proprio.trim() ? validarEmoji(proprio) : null;
+
+  return (
+    <div className="arq-aparencia">
+      <div className="arq-aparencia-titulo">Cor</div>
+      <div className="arq-cores" role="radiogroup" aria-label="Cor da pasta">
+        {CORES_PASTA.map((c) => (
+          <button
+            key={c.id}
+            role="radio"
+            aria-checked={corAtual === c.id}
+            className={`arq-cor${corAtual === c.id ? ' ativa' : ''}`}
+            style={{ background: c.cor }}
+            title={c.nome}
+            aria-label={c.nome}
+            onClick={() => corAtual !== c.id && aoMudar({ cor: c.id })}
+          />
+        ))}
+      </div>
+
+      <div className="arq-aparencia-titulo">Emoji</div>
+      <div className="linha" style={{ gap: 8, flexWrap: 'wrap' }}>
+        <button className="btn btn-secundario btn-pequeno" onClick={() => setEmojis((v) => !v)}>
+          {pasta.emoji ? <span className="arq-emoji-atual">{pasta.emoji}</span> : '😀'}{' '}
+          {pasta.emoji ? 'Trocar emoji' : 'Escolher emoji'}
+        </button>
+        {pasta.emoji && (
+          <button className="btn btn-plano btn-pequeno" onClick={() => aoMudar({ emoji: null })}>
+            Remover
+          </button>
+        )}
+      </div>
+
+      {emojis && (
+        <div className="arq-emojis">
+          <div className="arq-emojis-grade">
+            {EMOJIS_PASTA.map((e) => (
+              <button
+                key={e}
+                className={`arq-emoji${pasta.emoji === e ? ' ativo' : ''}`}
+                onClick={() => { aoMudar({ emoji: e }); setEmojis(false); }}
+                aria-label={`Usar ${e}`}
+              >
+                {e}
+              </button>
+            ))}
+          </div>
+          <form
+            className="arq-emoji-proprio"
+            onSubmit={(ev) => {
+              ev.preventDefault();
+              if (!proprio.trim() || erroProprio) return;
+              aoMudar({ emoji: proprio.trim() });
+              setProprio('');
+              setEmojis(false);
+            }}
+          >
+            <input
+              className="entrada"
+              placeholder="Ou cole outro emoji"
+              value={proprio}
+              onChange={(e) => setProprio(e.target.value)}
+              aria-label="Outro emoji"
+            />
+            <button className="btn btn-secundario btn-pequeno" disabled={!proprio.trim() || Boolean(erroProprio)}>
+              Usar
+            </button>
+          </form>
+          {erroProprio && <div className="arq-emoji-erro">{erroProprio}</div>}
+        </div>
+      )}
+    </div>
   );
 }

@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import {
   MAXIMO_POR_ENVIO, TAMANHO_MAXIMO_DOCUMENTO, TAMANHO_MAXIMO_DOCUMENTO_TEXTO,
 } from '@/lib/documentos';
-import { acessoADocumentos, novaChaveDocumento } from '@/lib/documentos-servidor';
+import { acessoCompleto, novaChaveDocumento } from '@/lib/documentos-servidor';
 import { linkDeEnvio } from '@/lib/r2';
 
 export const dynamic = 'force-dynamic';
@@ -12,7 +12,7 @@ export const dynamic = 'force-dynamic';
  * pela Vercel. Depois do envio, POST /api/documentos registra cada um na pasta.
  */
 export async function POST(req: Request) {
-  const check = await acessoADocumentos();
+  const check = await acessoCompleto();
   if ('erro' in check) return NextResponse.json({ erro: check.erro }, { status: check.codigo });
 
   const corpo = await req.json().catch(() => null);

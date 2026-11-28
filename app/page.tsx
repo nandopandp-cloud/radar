@@ -15,8 +15,15 @@ export default async function Pagina() {
    */
   const usuario = await prisma.usuario.findUnique({
     where: { id: sessao.sub },
-    select: { avatar: true, recursosExperimentais: true },
+    select: {
+      avatar: true,
+      recursosExperimentais: true,
+      _count: { select: { compartilhamentos: true } },
+    },
   });
+  const documentos = usuario?.recursosExperimentais
+    ? 'completo'
+    : usuario?._count.compartilhamentos ? 'compartilhado' : null;
 
   return (
     <App
@@ -27,6 +34,7 @@ export default async function Pagina() {
         perfil: sessao.perfil,
         avatar: usuario?.avatar ?? null,
         recursosExperimentais: usuario?.recursosExperimentais ?? false,
+        documentos,
         personificadoPor: sessao.personificadoPor ?? null,
       }}
     />

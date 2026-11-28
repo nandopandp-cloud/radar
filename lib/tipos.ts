@@ -58,8 +58,13 @@ export type SessaoUI = {
   avatar?: string | null;
   /** Presente só quando um admin entrou nesta conta por link de acesso. */
   personificadoPor?: { id: string; nome: string } | null;
-  /** Libera as telas ainda em avaliação — hoje, "Meus arquivos". */
+  /** Libera as telas ainda em avaliação — hoje, a área de documentos. */
   recursosExperimentais?: boolean;
+  /**
+   * Como a pessoa vê a área de documentos: inteira ("completo"), só o que
+   * compartilharam com ela ("compartilhado") ou nada (nulo, sem aba).
+   */
+  documentos?: 'completo' | 'compartilhado' | null;
 };
 
 

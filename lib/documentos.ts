@@ -12,10 +12,60 @@ export const TAMANHO_MAXIMO_DOCUMENTO_TEXTO = '1 GB';
 /** Quantos arquivos uma leva de upload aceita de uma vez. */
 export const MAXIMO_POR_ENVIO = 50;
 
+/**
+ * Cores que a pessoa pode dar a uma pasta. A primeira é a padrão (pasta sem
+ * cor gravada). `cor` pinta o desenho; `fundo`, o quadradinho atrás dele.
+ */
+export const CORES_PASTA = [
+  { id: 'azul',     nome: 'Azul',     cor: '#3b82f6', fundo: '#dbeafe' },
+  { id: 'verde',    nome: 'Verde',    cor: '#16a34a', fundo: '#dcfce7' },
+  { id: 'amarelo',  nome: 'Amarelo',  cor: '#ca8a04', fundo: '#fef9c3' },
+  { id: 'laranja',  nome: 'Laranja',  cor: '#ea580c', fundo: '#ffedd5' },
+  { id: 'vermelho', nome: 'Vermelho', cor: '#dc2626', fundo: '#fee2e2' },
+  { id: 'rosa',     nome: 'Rosa',     cor: '#db2777', fundo: '#fce7f3' },
+  { id: 'roxo',     nome: 'Roxo',     cor: '#7c3aed', fundo: '#ede9fe' },
+  { id: 'cinza',    nome: 'Cinza',    cor: '#475569', fundo: '#e2e8f0' },
+] as const;
+
+export type CorPasta = (typeof CORES_PASTA)[number]['id'];
+
+export function estiloDaCor(id: string | null | undefined) {
+  return CORES_PASTA.find((c) => c.id === id) ?? CORES_PASTA[0];
+}
+
+/** Sugestões do seletor; qualquer outro emoji também pode ser digitado. */
+export const EMOJIS_PASTA = [
+  '📁', '📂', '🗂️', '🗃️', '📦', '📑', '📄', '📝', '🧾', '📋',
+  '📊', '📈', '📉', '🧮', '💰', '💵', '🏦', '💳', '🪙', '📆',
+  '⚖️', '🏛️', '🏢', '🏠', '🏗️', '🏥', '🎓', '📚', '🔬', '🐾',
+  '👥', '👤', '🤝', '💼', '🎯', '🚀', '💡', '🛠️', '⚙️', '🔍',
+  '🔒', '🔑', '🛡️', '⭐', '❤️', '✅', '⚠️', '❗', '📌', '📎',
+  '🔥', '💎', '🌱', '🌎', '✈️', '🚗', '☕', '🎉', '🟢', '🔴',
+];
+
+/** Um emoji só (um "caractere" visível), ou erro. */
+export function validarEmoji(valor: string): string | null {
+  const v = valor.trim();
+  if (!v) return 'Escolha um emoji.';
+  const partes = typeof Intl !== 'undefined' && 'Segmenter' in Intl
+    ? [...new Intl.Segmenter('pt-BR', { granularity: 'grapheme' }).segment(v)].length
+    : [...v].length;
+  if (partes !== 1 || v.length > 16) return 'Use um único emoji.';
+  if (/^[\p{L}\p{N}\p{P}\s]$/u.test(v)) return 'Use um emoji, não uma letra ou número.';
+  return null;
+}
+
+/** "completo": área liberada; "compartilhado": só o que foi compartilhado com a pessoa. */
+export type ModoDocumentos = 'completo' | 'compartilhado';
+
 export type PastaUI = {
   id: string;
   nome: string;
   paiId: string | null;
+  cor: string | null;
+  emoji: string | null;
+  /** Com quantas pessoas a pasta foi compartilhada (só no modo completo). */
+  compartilhadaCom: number;
   /** Arquivos direto nesta pasta (sem contar subpastas). */
   arquivos: number;
   atualizadoEm: string;
@@ -33,7 +83,26 @@ export type DocumentoUI = {
   autorNome: string;
   modificadoEm: string;
   criadoEm: string;
+  /** Com quantas pessoas o arquivo foi compartilhado (só no modo completo). */
+  compartilhadoCom: number;
 };
+
+/** Pessoa na janela de compartilhar. */
+export type PessoaCompartilhavel = {
+  id: string;
+  nome: string;
+  avatar: string | null;
+  /** Já vê a área inteira: compartilhar não muda nada para ela. */
+  acessoCompleto: boolean;
+};
+
+/** "Contrato.pdf" → "Contrato (cópia).pdf"; pastas não têm extensão. */
+export function nomeDeCopia(nome: string, ehArquivo: boolean, n = 1): string {
+  const sufixo = n === 1 ? ' (cópia)' : ` (cópia ${n})`;
+  if (!ehArquivo) return `${nome}${sufixo}`;
+  const ponto = nome.lastIndexOf('.');
+  return ponto > 0 ? `${nome.slice(0, ponto)}${sufixo}${nome.slice(ponto)}` : `${nome}${sufixo}`;
+}
 
 /** Nome de pasta válido: sem barras, sem espaço nas pontas, até 120 caracteres. */
 export function validarNomePasta(nome: string): string | null {

@@ -44,6 +44,7 @@ model Usuario {
   linksGerados      LinkAcesso[] @relation("AdminDoLink")
   linksRecebidos    LinkAcesso[] @relation("AlvoDoLink")
   documentos        Documento[]
+  compartilhamentos Compartilhamento[]
 
   @@index([ativo])
 }
@@ -436,6 +437,12 @@ model Pasta {
   filhas Pasta[] @relation("Subpastas")
 
   documentos Documento[]
+  compartilhamentos Compartilhamento[]
+
+  /// Personalização: uma das cores de CORES_PASTA (lib/documentos.ts) e um
+  /// emoji que substitui o ícone. Nulos = pasta azul padrão.
+  cor   String?
+  emoji String?
 
   criadoPorNome String?
   criadoEm      DateTime @default(now())
@@ -455,7 +462,9 @@ model Documento {
   /// Tipo MIME; decide o ícone e se o arquivo pode abrir no navegador.
   tipo    String
   tamanho Int
-  chave   String @unique
+  /// Pode repetir: duplicar um arquivo ou pasta cria linhas novas apontando
+  /// para o mesmo objeto no R2, que só sai do bucket quando nenhuma o usa.
+  chave   String
 
   /// 'upload' (enviado pelo Radar) ou 'drive' (veio da migração do Google Drive).
   origem  String @default("upload")
@@ -468,6 +477,30 @@ model Documento {
   modificadoEm DateTime @default(now())
   criadoEm     DateTime @default(now())
 
+  compartilhamentos Compartilhamento[]
+
   @@index([pastaId, nome])
   @@index([criadoEm])
+  @@index([chave])
+}
+
+/// Acesso pontual a uma pasta (com tudo o que há dentro) ou a um documento,
+/// para quem não tem a área de documentos liberada. Só leitura: ver e baixar.
+/// Exatamente um entre pastaId e documentoId é preenchido.
+model Compartilhamento {
+  id          String     @id @default(cuid())
+  usuarioId   String
+  usuario     Usuario    @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  pastaId     String?
+  pasta       Pasta?     @relation(fields: [pastaId], references: [id], onDelete: Cascade)
+  documentoId String?
+  documento   Documento? @relation(fields: [documentoId], references: [id], onDelete: Cascade)
+
+  criadoPorNome String
+  criadoEm      DateTime @default(now())
+
+  @@unique([usuarioId, pastaId])
+  @@unique([usuarioId, documentoId])
+  @@index([pastaId])
+  @@index([documentoId])
 }

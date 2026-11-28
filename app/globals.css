@@ -2666,10 +2666,14 @@ button.resumo-linha:hover { border-color: var(--borda-forte); transform: transla
 
 /* Corpo em colunas */
 .arq-corpo {
-  display: grid; grid-template-columns: 250px minmax(0, 1fr);
+  display: grid; grid-template-columns: 330px minmax(0, 1fr);
   gap: 16px; align-items: start;
 }
-.arq-corpo.com-painel { grid-template-columns: 250px minmax(0, 1fr) 330px; }
+.arq-corpo.com-painel { grid-template-columns: 330px minmax(0, 1fr) 330px; }
+/* Telas médias: com o painel aberto, a árvore cede um pouco para a lista caber. */
+@media (max-width: 1280px) {
+  .arq-corpo.com-painel { grid-template-columns: 280px minmax(0, 1fr) 310px; }
+}
 
 .arq-lateral, .arq-lista-area, .arq-painel {
   background: var(--superficie); border: 1px solid var(--borda);
@@ -2712,7 +2716,65 @@ button.resumo-linha:hover { border-color: var(--borda-forte); transform: transla
 .arq-no-rotulo:hover { background: #f8fafc; color: var(--tinta); }
 .arq-no-inerte { cursor: default; opacity: .65; }
 .arq-no-inerte:hover { background: none; }
-.arq-no-texto { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* O nome inteiro quebra em linhas em vez de ser cortado com reticências. */
+.arq-no-texto { overflow-wrap: anywhere; line-height: 1.3; }
+.arq-no .arq-no-rotulo { align-items: flex-start; }
+.arq-no .arq-no-rotulo > .arq-icone, .arq-no-emoji { margin-top: -1px; }
+.arq-no-emoji { font-size: 15px; line-height: 1; width: 19px; text-align: center; flex-shrink: 0; }
+.arq-arvore-filhos { padding-left: 14px; }
+
+/* "+" de nova subpasta: aparece ao passar o mouse (sempre no toque). */
+.arq-no-mais { opacity: 0; width: 26px; height: 26px; flex-shrink: 0; }
+.arq-no:hover .arq-no-mais, .arq-no-mais:focus-visible,
+.arq-bloco-titulo-acao .arq-no-mais { opacity: 1; }
+@media (hover: none) { .arq-no-mais { opacity: .7; } }
+.arq-bloco-titulo-acao { justify-content: space-between; }
+
+/* Selo de "compartilhado com N pessoas" nas listas. */
+.arq-selo-compartilhado {
+  display: inline-flex; align-items: center; gap: 3px; flex-shrink: 0;
+  font-size: 11.5px; font-weight: 600; color: var(--marca);
+  background: var(--marca-clara); border-radius: 999px; padding: 1px 7px;
+}
+.arq-compartilhado-aviso {
+  display: flex; align-items: center; gap: 6px; margin: 16px 0 0;
+  font-size: 12.5px; color: var(--marca); font-weight: 600;
+}
+
+/* Grade: botão de detalhes no canto do cartão de pasta. */
+.arq-cartao-envolto { position: relative; }
+.arq-cartao-envolto .arq-cartao { width: 100%; height: 100%; }
+.arq-cartao-menu { position: absolute; top: 8px; right: 8px; }
+
+.arq-icone-emoji { line-height: 1; }
+
+/* Aparência da pasta (cor e emoji), no painel de detalhes. */
+.arq-aparencia { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--borda); }
+.arq-aparencia-titulo {
+  font-size: 11.5px; text-transform: uppercase; letter-spacing: .05em;
+  color: var(--tinta-tenue); font-weight: 600; margin: 0 0 8px;
+}
+.arq-aparencia-titulo:not(:first-child) { margin-top: 14px; }
+.arq-cores { display: flex; flex-wrap: wrap; gap: 8px; }
+.arq-cor {
+  width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--superficie);
+  box-shadow: 0 0 0 1px var(--borda); cursor: pointer; padding: 0;
+}
+.arq-cor.ativa { box-shadow: 0 0 0 2px var(--tinta); }
+.arq-emoji-atual { font-size: 15px; }
+.arq-emojis {
+  margin-top: 10px; border: 1px solid var(--borda); border-radius: 10px; padding: 8px;
+}
+.arq-emojis-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(32px, 1fr)); gap: 2px; }
+.arq-emoji {
+  font-size: 18px; line-height: 1; padding: 6px 0; border: none; border-radius: 8px;
+  background: none; cursor: pointer;
+}
+.arq-emoji:hover { background: #f1f5f9; }
+.arq-emoji.ativo { background: var(--marca-clara); }
+.arq-emoji-proprio { display: flex; gap: 6px; margin-top: 8px; }
+.arq-emoji-proprio .entrada { flex: 1; min-width: 0; }
+.arq-emoji-erro { font-size: 12px; color: #b91c1c; margin-top: 4px; }
 
 /* Área de documentos: arrastar arquivos para a lista e links para pastas. */
 .arq-lista-area.arq-soltar {

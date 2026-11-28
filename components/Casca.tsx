@@ -18,12 +18,12 @@ const CHAVE_RECOLHIDA = 'radar_barra_recolhida';
 
 const ITENS: {
   id: Aba; rotulo: string; Icone: typeof IconeCalendario;
-  soAdmin?: boolean; soExperimental?: boolean;
+  soAdmin?: boolean; soDocumentos?: boolean;
 }[] = [
   { id: 'painel', rotulo: 'Dashboard', Icone: IconeGrafico, soAdmin: true },
   { id: 'calendario', rotulo: 'Calendário', Icone: IconeCalendario },
   { id: 'demandas', rotulo: 'Minhas demandas', Icone: IconeLista },
-  { id: 'arquivos', rotulo: 'Documentos', Icone: IconePasta, soExperimental: true },
+  { id: 'arquivos', rotulo: 'Documentos', Icone: IconePasta, soDocumentos: true },
   { id: 'alertas', rotulo: 'Alertas', Icone: IconeSino, soAdmin: true },
   { id: 'equipe', rotulo: 'Equipe', Icone: IconeEquipe, soAdmin: true },
 ];
@@ -72,7 +72,7 @@ export function Casca({
 
   const itens = ITENS.filter((i) => (
     (!i.soAdmin || sessao.perfil === 'ADMIN')
-    && (!i.soExperimental || sessao.recursosExperimentais === true)
+    && (!i.soDocumentos || Boolean(sessao.documentos))
   ));
   const cargo = sessao.perfil === 'ADMIN' ? 'Administrador' : 'Analista da MSA';
 
@@ -94,7 +94,7 @@ export function Casca({
       : [
           { id: 'calendario', rotulo: 'Calendário', Icone: IconeCalendario },
           { id: 'demandas', rotulo: 'Demandas', Icone: IconeLista },
-          ...(sessao.recursosExperimentais
+          ...(sessao.documentos
             ? [{ id: 'arquivos' as Aba, rotulo: 'Documentos', Icone: IconePasta }]
             : []),
           { id: 'perfil', rotulo: 'Perfil', Icone: IconeUsuario },

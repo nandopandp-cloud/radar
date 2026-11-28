@@ -2,17 +2,19 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArquivoIcone } from '@/components/ArquivoIcone';
-import { PainelArquivo, type Selecao } from '@/components/PainelArquivo';
+import { ModalCompartilhar } from '@/components/ModalCompartilhar';
+import { PainelArquivo, type AcoesDeEdicao, type Selecao } from '@/components/PainelArquivo';
 import { useDialogo } from '@/components/Dialogo';
 import {
-  IconeBaixo, IconeBusca, IconeDireita, IconeEnviar, IconeGrade, IconeLista, IconeMais,
-  IconeMaisTres, IconePasta, IconeRelogio,
+  IconeBaixo, IconeBusca, IconeDireita, IconeEnviar, IconeEquipe, IconeGrade, IconeLista,
+  IconeMais, IconeMaisTres, IconeRelogio,
 } from '@/components/icones';
 import {
   dataDocumento, MAXIMO_POR_ENVIO, tamanhoDocumento, TAMANHO_MAXIMO_DOCUMENTO,
-  TAMANHO_MAXIMO_DOCUMENTO_TEXTO, tipoVisual, validarNomePasta, type DocumentoUI, type PastaUI,
+  TAMANHO_MAXIMO_DOCUMENTO_TEXTO, tipoVisual, validarNomePasta, type DocumentoUI,
+  type ModoDocumentos, type PastaUI,
 } from '@/lib/documentos';
-import type { Notificar, SessaoUI } from '@/lib/tipos';
+import type { Notificar } from '@/lib/tipos';
 
 type Aba = 'pastas' | 'recentes';
 
@@ -23,19 +25,19 @@ const ENVIOS_SIMULTANEOS = 3;
  * Área de documentos: as pastas da MSA guardadas no Radar (R2), no lugar do
  * Google Drive. A árvore vem inteira numa chamada; os arquivos, por pasta.
  *
- * Ainda sem permissionamento: quem tem a área liberada cria, renomeia e
- * exclui qualquer pasta ou arquivo.
+ * Dois modos, decididos pelo servidor:
+ * - completo: quem tem a área liberada cria, renomeia, personaliza, duplica,
+ *   compartilha e exclui qualquer pasta ou arquivo;
+ * - compartilhado: quem só recebeu itens compartilhados vê e baixa esses
+ *   itens, sem alterar nada.
  */
-export function TelaArquivos({
-  notificar,
-}: {
-  sessao: SessaoUI;
-  notificar: Notificar;
-}) {
+export function TelaArquivos({ notificar }: { notificar: Notificar }) {
   const { confirmar, pedirTexto } = useDialogo();
 
+  const [modo, setModo] = useState<ModoDocumentos | null>(null);
   const [pastas, setPastas] = useState<PastaUI[] | null>(null);
-  const [armazenamento, setArmazenamento] = useState({ bytes: 0, arquivos: 0 });
+  const [avulsos, setAvulsos] = useState<DocumentoUI[]>([]);
+  const [armazenamento, setArmazenamento] = useState<{ bytes: number; arquivos: number } | null>(null);
   const [pastaAtual, setPastaAtual] = useState<string | null>(null);
   const [documentos, setDocumentos] = useState<DocumentoUI[]>([]);
   const [carregandoDocs, setCarregandoDocs] = useState(false);
@@ -47,7 +49,10 @@ export function TelaArquivos({
   const [abertas, setAbertas] = useState<Set<string>>(new Set());
   const [envio, setEnvio] = useState<{ feitos: number; total: number } | null>(null);
   const [arrastando, setArrastando] = useState(false);
+  const [compartilhando, setCompartilhando] = useState<Selecao | null>(null);
   const entradaArquivo = useRef<HTMLInputElement>(null);
+
+  const completo = modo === 'completo';
 
   /* ── Carregamento ─────────────────────────────────────────────────────── */
 
@@ -59,7 +64,9 @@ export function TelaArquivos({
       setPastas((p) => p ?? []);
       return;
     }
+    setModo(dados.modo);
     setPastas(dados.pastas);
+    setAvulsos(dados.avulsos ?? []);
     setArmazenamento(dados.armazenamento);
   }, [notificar]);
 
@@ -82,15 +89,6 @@ export function TelaArquivos({
   useEffect(() => { void carregarPastas(); }, [carregarPastas]);
   useEffect(() => { void carregarDocumentos(); }, [carregarDocumentos]);
 
-  /* A primeira pasta de cima já começa aberta na árvore. */
-  useEffect(() => {
-    if (!pastas) return;
-    setAbertas((a) => {
-      if (a.size > 0) return a;
-      return new Set(pastas.filter((p) => p.paiId === null).map((p) => p.id));
-    });
-  }, [pastas]);
-
   /* Busca no servidor, com uma pausa para não consultar a cada tecla. */
   useEffect(() => {
     const termo = busca.trim();
@@ -103,13 +101,24 @@ export function TelaArquivos({
     return () => clearTimeout(t);
   }, [busca]);
 
-  /* ── Derivados da árvore ──────────────────────────────────────────────── */
+  /* ── Índices da árvore ────────────────────────────────────────────────── */
+  /* São milhares de pastas: procurar filhas varrendo a lista a cada nó
+   * travaria a tela. Os índices são montados uma vez por carga. */
 
   const porId = useMemo(() => new Map((pastas ?? []).map((p) => [p.id, p])), [pastas]);
 
+  const filhasPorPai = useMemo(() => {
+    const mapa = new Map<string | null, PastaUI[]>();
+    for (const p of pastas ?? []) {
+      const lista = mapa.get(p.paiId);
+      if (lista) lista.push(p); else mapa.set(p.paiId, [p]);
+    }
+    return mapa;
+  }, [pastas]);
+
   const filhasDe = useCallback(
-    (paiId: string | null) => (pastas ?? []).filter((p) => p.paiId === paiId),
-    [pastas],
+    (paiId: string | null) => filhasPorPai.get(paiId) ?? [],
+    [filhasPorPai],
   );
 
   const caminhoDe = useCallback((id: string | null): PastaUI[] => {
@@ -128,7 +137,7 @@ export function TelaArquivos({
     let arquivos = porId.get(id)?.arquivos ?? 0;
     const fila = [id];
     while (fila.length) {
-      for (const f of filhasDe(fila.shift()!)) {
+      for (const f of filhasDe(fila.pop()!)) {
         subpastas++;
         arquivos += f.arquivos;
         fila.push(f.id);
@@ -137,14 +146,20 @@ export function TelaArquivos({
     return { subpastas, arquivos };
   }, [porId, filhasDe]);
 
-  const subpastas = aba === 'pastas' ? filhasDe(pastaAtual) : [];
-  const caminho = caminhoDe(pastaAtual);
-  const buscando = resultados !== null;
+  /* A primeira pasta de cima já começa aberta na árvore. */
+  useEffect(() => {
+    if (!pastas) return;
+    setAbertas((a) => (a.size > 0 ? a : new Set(filhasDe(null).map((p) => p.id))));
+  }, [pastas, filhasDe]);
 
   /* Se a pasta aberta sumiu (excluída), volta para o início. */
   useEffect(() => {
     if (pastas && pastaAtual && !porId.has(pastaAtual)) setPastaAtual(null);
   }, [pastas, pastaAtual, porId]);
+
+  const subpastas = aba === 'pastas' ? filhasDe(pastaAtual) : [];
+  const caminho = caminhoDe(pastaAtual);
+  const buscando = resultados !== null;
 
   function abrirPasta(id: string | null) {
     setAba('pastas');
@@ -161,7 +176,21 @@ export function TelaArquivos({
     }
   }
 
-  /* ── Ações ────────────────────────────────────────────────────────────── */
+  /** Atualiza uma pasta na lista local sem recarregar a árvore inteira. */
+  function trocarPasta(id: string, mudanca: Partial<PastaUI>) {
+    setPastas((l) => l && l.map((p) => (p.id === id ? { ...p, ...mudanca } : p)));
+    setSelecao((s) => (s?.tipo === 'pasta' && s.pasta.id === id
+      ? { tipo: 'pasta', pasta: { ...s.pasta, ...mudanca } } : s));
+  }
+
+  function trocarDocumento(doc: DocumentoUI) {
+    setDocumentos((l) => l.map((d) => (d.id === doc.id ? doc : d)));
+    setResultados((l) => l && l.map((d) => (d.id === doc.id ? doc : d)));
+    setSelecao((s) => (s?.tipo === 'documento' && s.documento.id === doc.id
+      ? { tipo: 'documento', documento: doc } : s));
+  }
+
+  /* ── Ações (só no modo completo) ──────────────────────────────────────── */
 
   async function novaPasta(paiId: string | null = pastaAtual) {
     const onde = paiId ? porId.get(paiId)?.nome : null;
@@ -202,8 +231,44 @@ export function TelaArquivos({
     const dados = await res.json().catch(() => null);
     if (!res.ok) { notificar(dados?.erro ?? 'Não foi possível renomear.', 'erro'); return; }
     notificar('Pasta renomeada.', 'ok');
-    setSelecao((s) => (s?.tipo === 'pasta' && s.pasta.id === pasta.id
-      ? { tipo: 'pasta', pasta: { ...pasta, nome: nome.trim() } } : s));
+    trocarPasta(pasta.id, { nome: nome.trim() });
+  }
+
+  async function personalizar(pasta: PastaUI, mudanca: { cor?: string | null; emoji?: string | null }) {
+    const antes = { cor: pasta.cor, emoji: pasta.emoji };
+    // Muda na hora; se o servidor recusar, volta como estava.
+    trocarPasta(pasta.id, {
+      ...('cor' in mudanca ? { cor: mudanca.cor === 'azul' ? null : mudanca.cor ?? null } : {}),
+      ...('emoji' in mudanca ? { emoji: mudanca.emoji ?? null } : {}),
+    });
+    const res = await fetch(`/api/documentos/pastas/${pasta.id}`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(mudanca),
+    });
+    if (!res.ok) {
+      const dados = await res.json().catch(() => null);
+      trocarPasta(pasta.id, antes);
+      notificar(dados?.erro ?? 'Não foi possível personalizar a pasta.', 'erro');
+    }
+  }
+
+  async function duplicarPasta(pasta: PastaUI) {
+    const { subpastas: n, arquivos } = totaisDe(pasta.id);
+    const segue = await confirmar({
+      titulo: `Duplicar "${pasta.nome}"?`,
+      mensagem: 'A cópia fica ao lado da original, com tudo o que há dentro. Os arquivos não ocupam espaço extra.',
+      detalhes: n + arquivos > 0
+        ? [`Serão copiados: ${n} ${n === 1 ? 'subpasta' : 'subpastas'} e ${arquivos} ${arquivos === 1 ? 'arquivo' : 'arquivos'}.`]
+        : undefined,
+      confirmar: 'Duplicar',
+      tom: 'neutro',
+    });
+    if (!segue) return;
+    const res = await fetch(`/api/documentos/pastas/${pasta.id}/duplicar`, { method: 'POST' });
+    const dados = await res.json().catch(() => null);
+    if (!res.ok) { notificar(dados?.erro ?? 'Não foi possível duplicar.', 'erro'); return; }
+    notificar(`Pasta duplicada como "${dados.nome}".`, 'ok');
     await carregarPastas();
   }
 
@@ -249,11 +314,17 @@ export function TelaArquivos({
     });
     const dados = await res.json().catch(() => null);
     if (!res.ok) { notificar(dados?.erro ?? 'Não foi possível renomear.', 'erro'); return; }
-    const atualizado = { ...doc, nome: dados.nome as string };
-    setDocumentos((l) => l.map((d) => (d.id === doc.id ? atualizado : d)));
-    setResultados((l) => l && l.map((d) => (d.id === doc.id ? atualizado : d)));
-    setSelecao({ tipo: 'documento', documento: atualizado });
+    trocarDocumento({ ...doc, nome: dados.nome as string });
     notificar('Arquivo renomeado.', 'ok');
+  }
+
+  async function duplicarDocumento(doc: DocumentoUI) {
+    const res = await fetch(`/api/documentos/${doc.id}/duplicar`, { method: 'POST' });
+    const dados = await res.json().catch(() => null);
+    if (!res.ok) { notificar(dados?.erro ?? 'Não foi possível duplicar.', 'erro'); return; }
+    notificar(`Arquivo duplicado como "${dados.nome}".`, 'ok');
+    setSelecao({ tipo: 'documento', documento: dados });
+    await Promise.all([carregarPastas(), carregarDocumentos()]);
   }
 
   async function excluirDocumento(doc: DocumentoUI) {
@@ -344,19 +415,41 @@ export function TelaArquivos({
     }
   }
 
+  const edicao: AcoesDeEdicao | null = completo
+    ? {
+        aoNovaSubpasta: (id) => novaPasta(id),
+        aoRenomearPasta: renomearPasta,
+        aoExcluirPasta: excluirPasta,
+        aoDuplicarPasta: duplicarPasta,
+        aoPersonalizar: personalizar,
+        aoRenomearDocumento: renomearDocumento,
+        aoExcluirDocumento: excluirDocumento,
+        aoDuplicarDocumento: duplicarDocumento,
+        aoCompartilhar: setCompartilhando,
+      }
+    : null;
+
   /* ── Render ───────────────────────────────────────────────────────────── */
 
-  const listaDeDocs = buscando ? resultados : documentos;
+  // Na raiz do modo compartilhado também aparecem os arquivos recebidos avulsos.
+  const docsDaVez = buscando
+    ? resultados
+    : !completo && aba === 'pastas' && pastaAtual === null ? avulsos : documentos;
   const vazioNaPasta =
-    !buscando && aba === 'pastas' && !carregandoDocs && subpastas.length === 0 && documentos.length === 0;
-  const podeEnviar = aba === 'pastas' && pastaAtual !== null && !buscando;
+    !buscando && aba === 'pastas' && !carregandoDocs && subpastas.length === 0 && docsDaVez.length === 0;
+  const podeEnviar = completo && aba === 'pastas' && pastaAtual !== null && !buscando;
+  const nomeDaRaiz = completo ? 'Documentos' : 'Compartilhados comigo';
 
   return (
     <div className="arq">
       <div className="arq-topo">
         <div>
           <h1 className="saudacao">Documentos</h1>
-          <p className="saudacao-sub">As pastas da MSA, guardadas no Radar.</p>
+          <p className="saudacao-sub">
+            {modo === 'compartilhado'
+              ? 'Pastas e arquivos que compartilharam com você.'
+              : 'As pastas da MSA, guardadas no Radar.'}
+          </p>
         </div>
 
         <div className="arq-topo-direita">
@@ -372,44 +465,50 @@ export function TelaArquivos({
         </div>
       </div>
 
-      <nav className="arq-abas" role="tablist">
-        {([['pastas', 'Pastas'], ['recentes', 'Recentes']] as [Aba, string][]).map(([id, rotulo]) => (
-          <button
-            key={id}
-            role="tab"
-            aria-selected={aba === id}
-            className={`arq-aba${aba === id ? ' ativa' : ''}`}
-            onClick={() => { setAba(id); setSelecao(null); setBusca(''); }}
-          >
-            {rotulo}
-          </button>
-        ))}
-      </nav>
+      {completo && (
+        <nav className="arq-abas" role="tablist">
+          {([['pastas', 'Pastas'], ['recentes', 'Recentes']] as [Aba, string][]).map(([id, rotulo]) => (
+            <button
+              key={id}
+              role="tab"
+              aria-selected={aba === id}
+              className={`arq-aba${aba === id ? ' ativa' : ''}`}
+              onClick={() => { setAba(id); setSelecao(null); setBusca(''); }}
+            >
+              {rotulo}
+            </button>
+          ))}
+        </nav>
+      )}
 
       <div className="arq-acoes-barra">
-        <button className="btn btn-primario" onClick={() => novaPasta()} disabled={aba !== 'pastas'}>
-          <IconeMais size={17} /> Nova pasta
-        </button>
-        <button
-          className="btn btn-secundario"
-          onClick={() => entradaArquivo.current?.click()}
-          disabled={!podeEnviar || envio !== null}
-          title={podeEnviar ? undefined : 'Abra uma pasta para enviar arquivos para ela'}
-        >
-          <IconeEnviar size={17} />
-          {envio ? `Enviando ${envio.feitos} de ${envio.total}…` : 'Enviar arquivos'}
-        </button>
-        <input
-          ref={entradaArquivo}
-          type="file"
-          multiple
-          hidden
-          onChange={(e) => {
-            const lista = Array.from(e.target.files ?? []);
-            e.target.value = '';
-            void enviar(lista);
-          }}
-        />
+        {completo && (
+          <>
+            <button className="btn btn-primario" onClick={() => novaPasta()} disabled={aba !== 'pastas'}>
+              <IconeMais size={17} /> Nova pasta
+            </button>
+            <button
+              className="btn btn-secundario"
+              onClick={() => entradaArquivo.current?.click()}
+              disabled={!podeEnviar || envio !== null}
+              title={podeEnviar ? undefined : 'Abra uma pasta para enviar arquivos para ela'}
+            >
+              <IconeEnviar size={17} />
+              {envio ? `Enviando ${envio.feitos} de ${envio.total}…` : 'Enviar arquivos'}
+            </button>
+            <input
+              ref={entradaArquivo}
+              type="file"
+              multiple
+              hidden
+              onChange={(e) => {
+                const lista = Array.from(e.target.files ?? []);
+                e.target.value = '';
+                void enviar(lista);
+              }}
+            />
+          </>
+        )}
 
         <div className="arq-visao">
           <button
@@ -432,7 +531,19 @@ export function TelaArquivos({
       <div className={`arq-corpo${selecao ? ' com-painel' : ''}`}>
         <aside className="arq-lateral">
           <div className="arq-bloco">
-            <div className="arq-bloco-titulo simples">Pastas</div>
+            <div className="arq-bloco-titulo simples arq-bloco-titulo-acao">
+              <span>{completo ? 'Pastas' : 'Compartilhados comigo'}</span>
+              {completo && (
+                <button
+                  className="btn-icone arq-no-mais"
+                  onClick={() => novaPasta(null)}
+                  aria-label="Nova pasta no primeiro nível"
+                  title="Nova pasta no primeiro nível"
+                >
+                  <IconeMais size={15} />
+                </button>
+              )}
+            </div>
             {pastas === null ? (
               <p className="arq-painel-vazio">Carregando…</p>
             ) : (
@@ -442,6 +553,7 @@ export function TelaArquivos({
                 pastaAtual={aba === 'pastas' ? pastaAtual : undefined}
                 abertas={abertas}
                 aoAbrir={abrirPasta}
+                aoNovaSubpasta={completo ? (id) => novaPasta(id) : null}
                 aoAlternar={(id) => setAbertas((a) => {
                   const nova = new Set(a);
                   if (nova.has(id)) nova.delete(id); else nova.add(id);
@@ -449,22 +561,26 @@ export function TelaArquivos({
                 })}
               />
             )}
-            <ul className="arq-arvore arq-arvore-extra">
-              <li>
-                <button className="arq-no-rotulo" onClick={() => { setAba('recentes'); setSelecao(null); }}>
-                  <IconeRelogio size={16} /> Recentes
-                </button>
-              </li>
-            </ul>
+            {completo && (
+              <ul className="arq-arvore arq-arvore-extra">
+                <li>
+                  <button className="arq-no-rotulo" onClick={() => { setAba('recentes'); setSelecao(null); }}>
+                    <IconeRelogio size={16} /> Recentes
+                  </button>
+                </li>
+              </ul>
+            )}
           </div>
 
-          <div className="arq-armazenamento">
-            <div className="arq-armazenamento-topo">Armazenamento</div>
-            <div className="arq-armazenamento-texto">
-              {tamanhoDocumento(armazenamento.bytes)} em {armazenamento.arquivos}{' '}
-              {armazenamento.arquivos === 1 ? 'arquivo' : 'arquivos'}
+          {armazenamento && (
+            <div className="arq-armazenamento">
+              <div className="arq-armazenamento-topo">Armazenamento</div>
+              <div className="arq-armazenamento-texto">
+                {tamanhoDocumento(armazenamento.bytes)} em {armazenamento.arquivos.toLocaleString('pt-BR')}{' '}
+                {armazenamento.arquivos === 1 ? 'arquivo' : 'arquivos'}
+              </div>
             </div>
-          </div>
+          )}
         </aside>
 
         <section
@@ -497,7 +613,7 @@ export function TelaArquivos({
           ) : (
             <div className="arq-caminho">
               <button className="arq-caminho-item" onClick={() => abrirPasta(null)}>
-                Documentos
+                {nomeDaRaiz}
               </button>
               {caminho.map((p) => (
                 <span key={p.id} className="arq-caminho-parte">
@@ -506,7 +622,7 @@ export function TelaArquivos({
                     className={`arq-caminho-item${p.id === pastaAtual ? ' atual' : ''}`}
                     onClick={() => abrirPasta(p.id)}
                   >
-                    {p.nome}
+                    {p.emoji ? `${p.emoji} ` : ''}{p.nome}
                   </button>
                 </span>
               ))}
@@ -520,15 +636,22 @@ export function TelaArquivos({
               <div className="vazio-icone">📁</div>
               <div className="vazio-titulo">Pasta vazia</div>
               <p className="vazio-texto">
-                {pastaAtual
-                  ? 'Crie uma subpasta ou arraste arquivos para cá.'
-                  : 'Crie a primeira pasta para começar.'}
+                {!completo
+                  ? 'Nada foi compartilhado aqui ainda.'
+                  : pastaAtual
+                    ? 'Crie uma subpasta ou arraste arquivos para cá.'
+                    : 'Crie a primeira pasta para começar.'}
               </p>
+              {completo && (
+                <button className="btn btn-secundario" onClick={() => novaPasta()}>
+                  <IconeMais size={16} /> Nova pasta
+                </button>
+              )}
             </div>
           ) : emGrade ? (
             <Grade
               pastas={buscando ? [] : subpastas}
-              documentos={listaDeDocs ?? []}
+              documentos={docsDaVez}
               selecao={selecao}
               aoAbrirPasta={abrirPasta}
               aoSelecionar={setSelecao}
@@ -536,7 +659,7 @@ export function TelaArquivos({
           ) : (
             <Tabela
               pastas={buscando ? [] : subpastas}
-              documentos={listaDeDocs ?? []}
+              documentos={docsDaVez}
               mostrarLocal={buscando || aba === 'recentes'}
               caminhoDe={caminhoDe}
               selecao={selecao}
@@ -554,14 +677,29 @@ export function TelaArquivos({
             totais={selecao.tipo === 'pasta' ? totaisDe(selecao.pasta.id) : null}
             aoFechar={() => setSelecao(null)}
             aoAbrirPasta={abrirPasta}
-            aoNovaSubpasta={(id) => novaPasta(id)}
-            aoRenomearPasta={renomearPasta}
-            aoExcluirPasta={excluirPasta}
-            aoRenomearDocumento={renomearDocumento}
-            aoExcluirDocumento={excluirDocumento}
+            edicao={edicao}
           />
         )}
       </div>
+
+      {compartilhando && (
+        <ModalCompartilhar
+          alvo={compartilhando.tipo === 'pasta'
+            ? { pastaId: compartilhando.pasta.id }
+            : { documentoId: compartilhando.documento.id }}
+          nome={compartilhando.tipo === 'pasta' ? compartilhando.pasta.nome : compartilhando.documento.nome}
+          notificar={notificar}
+          aoFechar={() => setCompartilhando(null)}
+          aoSalvar={(quantos) => {
+            if (compartilhando.tipo === 'pasta') {
+              trocarPasta(compartilhando.pasta.id, { compartilhadaCom: quantos });
+            } else {
+              trocarDocumento({ ...compartilhando.documento, compartilhadoCom: quantos });
+            }
+            setCompartilhando(null);
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -569,7 +707,7 @@ export function TelaArquivos({
 /* ══ Árvore lateral ══════════════════════════════════════════════════════ */
 
 function Arvore({
-  paiId, filhasDe, pastaAtual, abertas, aoAbrir, aoAlternar,
+  paiId, filhasDe, pastaAtual, abertas, aoAbrir, aoAlternar, aoNovaSubpasta,
 }: {
   paiId: string | null;
   filhasDe: (id: string | null) => PastaUI[];
@@ -577,6 +715,8 @@ function Arvore({
   abertas: Set<string>;
   aoAbrir: (id: string) => void;
   aoAlternar: (id: string) => void;
+  /** Nulo no modo só leitura: o "+" de cada pasta some. */
+  aoNovaSubpasta: ((paiId: string) => void) | null;
 }) {
   const filhas = filhasDe(paiId);
   if (filhas.length === 0) return null;
@@ -598,8 +738,19 @@ function Arvore({
                 {aberta ? <IconeBaixo size={14} /> : <IconeDireita size={14} />}
               </button>
               <button className="arq-no-rotulo" onClick={() => aoAbrir(p.id)} title={p.nome}>
-                <IconePasta size={16} /> <span className="arq-no-texto">{p.nome}</span>
+                <IconeDePasta pasta={p} />
+                <span className="arq-no-texto">{p.nome}</span>
               </button>
+              {aoNovaSubpasta && (
+                <button
+                  className="btn-icone arq-no-mais"
+                  onClick={() => aoNovaSubpasta(p.id)}
+                  aria-label={`Nova pasta dentro de ${p.nome}`}
+                  title="Nova pasta aqui dentro"
+                >
+                  <IconeMais size={14} />
+                </button>
+              )}
             </div>
             {aberta && temFilhas && (
               <Arvore
@@ -609,6 +760,7 @@ function Arvore({
                 abertas={abertas}
                 aoAbrir={aoAbrir}
                 aoAlternar={aoAlternar}
+                aoNovaSubpasta={aoNovaSubpasta}
               />
             )}
           </li>
@@ -618,7 +770,22 @@ function Arvore({
   );
 }
 
+/** O ícone pequeno da árvore: emoji, se houver; senão a pasta na cor escolhida. */
+function IconeDePasta({ pasta }: { pasta: PastaUI }) {
+  if (pasta.emoji) return <span className="arq-no-emoji" aria-hidden="true">{pasta.emoji}</span>;
+  return <ArquivoIcone tipo="pasta" size={11} corPasta={pasta.cor} />;
+}
+
 /* ══ Lista ═══════════════════════════════════════════════════════════════ */
+
+function SeloCompartilhado({ quantos }: { quantos: number }) {
+  if (quantos <= 0) return null;
+  return (
+    <span className="arq-selo-compartilhado" title={`Compartilhado com ${quantos} ${quantos === 1 ? 'pessoa' : 'pessoas'}`}>
+      <IconeEquipe size={13} /> {quantos}
+    </span>
+  );
+}
 
 function Tabela({
   pastas, documentos, mostrarLocal, caminhoDe, selecao, aoAbrirPasta, aoSelecionar, carregando,
@@ -663,8 +830,9 @@ function Tabela({
             >
               <td>
                 <span className="arq-nome-celula">
-                  <ArquivoIcone tipo="pasta" size={17} />
+                  <ArquivoIcone tipo="pasta" size={17} corPasta={p.cor} emoji={p.emoji} />
                   <span className="arq-nome">{p.nome}</span>
+                  <SeloCompartilhado quantos={p.compartilhadaCom} />
                 </span>
               </td>
               {mostrarLocal && <td className="col-estreita" />}
@@ -674,7 +842,8 @@ function Tabela({
                 <button
                   className="btn-icone"
                   onClick={(e) => { e.stopPropagation(); aoSelecionar({ tipo: 'pasta', pasta: p }); }}
-                  aria-label={`Ações de ${p.nome}`}
+                  aria-label={`Detalhes e ações de ${p.nome}`}
+                  title="Detalhes e ações"
                 >
                   <IconeMaisTres size={17} />
                 </button>
@@ -692,6 +861,7 @@ function Tabela({
                 <span className="arq-nome-celula">
                   <ArquivoIcone tipo={tipoVisual(d.nome, d.tipo)} size={17} />
                   <span className="arq-nome">{d.nome}</span>
+                  <SeloCompartilhado quantos={d.compartilhadoCom} />
                 </span>
               </td>
               {mostrarLocal && (
@@ -710,7 +880,8 @@ function Tabela({
                 <button
                   className="btn-icone"
                   onClick={(e) => { e.stopPropagation(); aoSelecionar({ tipo: 'documento', documento: d }); }}
-                  aria-label={`Ações de ${d.nome}`}
+                  aria-label={`Detalhes e ações de ${d.nome}`}
+                  title="Detalhes e ações"
                 >
                   <IconeMaisTres size={17} />
                 </button>
@@ -745,13 +916,23 @@ function Grade({
   return (
     <div className="arq-grade">
       {pastas.map((p) => (
-        <button key={p.id} className="arq-cartao" onClick={() => aoAbrirPasta(p.id)}>
-          <ArquivoIcone tipo="pasta" size={26} />
-          <span className="arq-cartao-nome">{p.nome}</span>
-          <span className="arq-cartao-meta">
-            {p.arquivos} {p.arquivos === 1 ? 'arquivo' : 'arquivos'}
-          </span>
-        </button>
+        <div key={p.id} className="arq-cartao-envolto">
+          <button className="arq-cartao" onClick={() => aoAbrirPasta(p.id)}>
+            <ArquivoIcone tipo="pasta" size={26} corPasta={p.cor} emoji={p.emoji} />
+            <span className="arq-cartao-nome">{p.nome}</span>
+            <span className="arq-cartao-meta">
+              {p.arquivos} {p.arquivos === 1 ? 'arquivo' : 'arquivos'}
+            </span>
+          </button>
+          <button
+            className="btn-icone arq-cartao-menu"
+            onClick={() => aoSelecionar({ tipo: 'pasta', pasta: p })}
+            aria-label={`Detalhes e ações de ${p.nome}`}
+            title="Detalhes e ações"
+          >
+            <IconeMaisTres size={16} />
+          </button>
+        </div>
       ))}
       {documentos.map((d) => (
         <button
@@ -770,4 +951,3 @@ function Grade({
     </div>
   );
 }
-

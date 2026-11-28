@@ -4,6 +4,7 @@ import {
   IconeApresentacao, IconeArquivo, IconeImagem, IconePasta, IconePlanilha,
 } from '@/components/icones';
 import type { TipoArquivo } from '@/lib/drive-demo';
+import { estiloDaCor } from '@/lib/documentos';
 
 /**
  * O quadradinho colorido que identifica o tipo do arquivo nas listas.
@@ -22,9 +23,35 @@ const ESTILO: Record<TipoArquivo, { cor: string; fundo: string }> = {
   outro:        { cor: '#475569', fundo: '#f1f5f9' },
 };
 
-export function ArquivoIcone({ tipo, size = 20 }: { tipo: TipoArquivo; size?: number }) {
-  const { cor, fundo } = ESTILO[tipo];
+/**
+ * Pastas aceitam personalização: `corPasta` (id de CORES_PASTA) troca as cores
+ * e `emoji` toma o lugar do desenho.
+ */
+export function ArquivoIcone({
+  tipo,
+  size = 20,
+  corPasta,
+  emoji,
+}: {
+  tipo: TipoArquivo;
+  size?: number;
+  corPasta?: string | null;
+  emoji?: string | null;
+}) {
+  const { cor, fundo } = tipo === 'pasta' && corPasta ? estiloDaCor(corPasta) : ESTILO[tipo];
   const caixa = Math.round(size * 1.75);
+
+  if (tipo === 'pasta' && emoji) {
+    return (
+      <span
+        className="arq-icone arq-icone-emoji"
+        style={{ width: caixa, height: caixa, background: fundo, fontSize: Math.round(size * 1.05) }}
+        aria-hidden="true"
+      >
+        {emoji}
+      </span>
+    );
+  }
 
   const Desenho =
     tipo === 'pasta' ? IconePasta

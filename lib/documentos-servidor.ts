@@ -5,29 +5,76 @@ import { apagarDoBucket, listarNoBucket, tamanhoNoBucket } from '@/lib/r2';
 import { limparNome, limparTipo } from '@/lib/anexos';
 import {
   mesmoNome, TAMANHO_MAXIMO_DOCUMENTO, TAMANHO_MAXIMO_DOCUMENTO_TEXTO, type DocumentoUI,
-  type PastaUI,
+  type ModoDocumentos, type PastaUI,
 } from '@/lib/documentos';
 
-type Acesso = { sessao: Sessao } | { erro: string; codigo: number };
+type Acesso =
+  | { sessao: Sessao; modo: ModoDocumentos }
+  | { erro: string; codigo: number };
 
 /**
- * Quem pode usar a área de documentos. Enquanto ela está em avaliação, é quem
- * tem os recursos experimentais ligados (a conta de demonstração). A flag é
- * lida do banco a cada chamada: desligá-la corta o acesso na hora, sem
- * esperar o cookie da sessão expirar.
+ * Quem pode usar a área de documentos, e como.
+ *
+ * - "completo": a área está liberada para a conta. Enquanto ela está em
+ *   avaliação, é quem tem os recursos experimentais (a conta de demonstração).
+ * - "compartilhado": a conta não tem a área, mas alguém compartilhou com ela
+ *   uma pasta ou um arquivo. Só leitura, e só do que foi compartilhado.
+ *
+ * Tudo é lido do banco a cada chamada: desligar a flag ou remover um
+ * compartilhamento corta o acesso na hora, sem esperar o cookie expirar.
  */
 export async function acessoADocumentos(): Promise<Acesso> {
   const sessao = await sessaoAtual();
   if (!sessao) return { erro: 'Não autenticado.', codigo: 401 };
   const usuario = await prisma.usuario.findUnique({
     where: { id: sessao.sub },
-    select: { ativo: true, recursosExperimentais: true },
+    select: { ativo: true, recursosExperimentais: true, _count: { select: { compartilhamentos: true } } },
   });
   if (!usuario?.ativo) return { erro: 'Não autenticado.', codigo: 401 };
-  if (!usuario.recursosExperimentais) {
-    return { erro: 'A área de documentos ainda não está liberada para a sua conta.', codigo: 403 };
+  if (usuario.recursosExperimentais) return { sessao, modo: 'completo' };
+  if (usuario._count.compartilhamentos > 0) return { sessao, modo: 'compartilhado' };
+  return { erro: 'A área de documentos ainda não está liberada para a sua conta.', codigo: 403 };
+}
+
+/** Para ações que alteram algo: quem só recebeu compartilhamentos apenas lê. */
+export async function acessoCompleto(): Promise<
+  { sessao: Sessao } | { erro: string; codigo: number }
+> {
+  const check = await acessoADocumentos();
+  if ('erro' in check) return check;
+  if (check.modo !== 'completo') {
+    return { erro: 'Você tem acesso só de leitura ao que foi compartilhado com você.', codigo: 403 };
   }
-  return { sessao };
+  return { sessao: check.sessao };
+}
+
+/**
+ * O que uma pessoa em modo "compartilhado" enxerga: as pastas compartilhadas
+ * com tudo o que há abaixo delas, mais os arquivos compartilhados um a um.
+ */
+export type Escopo = {
+  /** Pastas compartilhadas diretamente — viram a raiz da árvore dela. */
+  raizes: Set<string>;
+  /** Raízes e todas as subpastas. */
+  pastas: Set<string>;
+  /** Arquivos compartilhados diretamente (a pasta deles pode não estar visível). */
+  documentos: Set<string>;
+};
+
+export async function escopoDe(usuarioId: string): Promise<Escopo> {
+  const itens = await prisma.compartilhamento.findMany({
+    where: { usuarioId },
+    select: { pastaId: true, documentoId: true },
+  });
+  const raizes = new Set(itens.flatMap((i) => (i.pastaId ? [i.pastaId] : [])));
+  const documentos = new Set(itens.flatMap((i) => (i.documentoId ? [i.documentoId] : [])));
+  const pastas = new Set(await idsDaSubarvoreDeVarias([...raizes]));
+  return { raizes, pastas, documentos };
+}
+
+/** Pode ver o documento? Para o modo completo, sempre. */
+export function enxergaDocumento(escopo: Escopo | null, doc: { id: string; pastaId: string }) {
+  return !escopo || escopo.documentos.has(doc.id) || escopo.pastas.has(doc.pastaId);
 }
 
 /** Prefixo dos documentos no bucket — separado de anexos/, que tem a própria limpeza. */
@@ -44,37 +91,54 @@ export function novaChaveDocumento(usuarioId: string): string {
 export const SELECT_DOCUMENTO = {
   id: true, pastaId: true, nome: true, tipo: true, tamanho: true, origem: true,
   autorNome: true, modificadoEm: true, criadoEm: true,
+  _count: { select: { compartilhamentos: true } },
 } as const;
 
 type LinhaDocumento = {
   id: string; pastaId: string; nome: string; tipo: string; tamanho: number; origem: string;
   autorNome: string; modificadoEm: Date; criadoEm: Date;
+  _count: { compartilhamentos: number };
 };
 
 export function paraUI(d: LinhaDocumento): DocumentoUI {
+  const { _count, ...resto } = d;
   return {
-    ...d,
+    ...resto,
     origem: d.origem === 'drive' ? 'drive' : 'upload',
     modificadoEm: d.modificadoEm.toISOString(),
     criadoEm: d.criadoEm.toISOString(),
+    compartilhadoCom: _count.compartilhamentos,
   };
 }
 
-/** Todas as pastas, com quantos arquivos cada uma tem direto nela. */
-export async function listarPastas(): Promise<PastaUI[]> {
+/**
+ * As pastas com quantos arquivos cada uma tem direto nela. Sem escopo, todas;
+ * com escopo, só as visíveis, e as compartilhadas viram raiz (paiId nulo),
+ * porque quem as recebeu não enxerga onde elas ficam.
+ */
+export async function listarPastas(escopo: Escopo | null = null): Promise<PastaUI[]> {
+  const filtro = escopo ? { id: { in: [...escopo.pastas] } } : {};
   const [pastas, contagens] = await Promise.all([
     prisma.pasta.findMany({
+      where: filtro,
       select: {
-        id: true, nome: true, paiId: true, criadoPorNome: true, criadoEm: true, atualizadoEm: true,
+        id: true, nome: true, paiId: true, cor: true, emoji: true, criadoPorNome: true,
+        criadoEm: true, atualizadoEm: true, _count: { select: { compartilhamentos: true } },
       },
     }),
-    prisma.documento.groupBy({ by: ['pastaId'], _count: { _all: true } }),
+    prisma.documento.groupBy({
+      by: ['pastaId'],
+      where: escopo ? { pastaId: { in: [...escopo.pastas] } } : {},
+      _count: { _all: true },
+    }),
   ]);
   const porPasta = new Map(contagens.map((c) => [c.pastaId, c._count._all]));
   return pastas
-    .map((p) => ({
+    .map(({ _count, ...p }) => ({
       ...p,
+      paiId: escopo?.raizes.has(p.id) ? null : p.paiId,
       arquivos: porPasta.get(p.id) ?? 0,
+      compartilhadaCom: escopo ? 0 : _count.compartilhamentos,
       criadoEm: p.criadoEm.toISOString(),
       atualizadoEm: p.atualizadoEm.toISOString(),
     }))
@@ -90,26 +154,46 @@ export async function nomeOcupado(paiId: string | null, nome: string, excetoId?:
   return irmas.some((p) => mesmoNome(p.nome, nome));
 }
 
-/** A pasta e todas as que estão abaixo dela, em qualquer nível. */
+/** A pasta e todas as que estão abaixo dela, em qualquer nível, nível a nível. */
 export async function idsDaSubarvore(pastaId: string): Promise<string[]> {
-  const ids = [pastaId];
-  let nivel = [pastaId];
+  return idsDaSubarvoreDeVarias([pastaId]);
+}
+
+async function idsDaSubarvoreDeVarias(raizes: string[]): Promise<string[]> {
+  const vistos = new Set(raizes);
+  const ids = [...raizes];
+  let nivel = [...raizes];
   while (nivel.length > 0) {
     const filhas = await prisma.pasta.findMany({
       where: { paiId: { in: nivel } },
       select: { id: true },
     });
-    nivel = filhas.map((f) => f.id);
+    nivel = filhas.map((f) => f.id).filter((id) => !vistos.has(id));
+    for (const id of nivel) vistos.add(id);
     ids.push(...nivel);
   }
   return ids;
 }
 
-/** Apaga objetos do bucket sem derrubar a requisição: o que falhar, a limpeza diária leva. */
-export async function apagarChaves(chaves: string[]) {
-  for (let i = 0; i < chaves.length; i += 10) {
+/**
+ * Tira do bucket as chaves que nenhum documento usa mais. Chamada depois de
+ * apagar as linhas: cópias feitas por "duplicar" dividem o mesmo objeto.
+ * Não derruba a requisição — o que falhar, a limpeza diária leva.
+ */
+export async function apagarSeSemUso(chaves: string[]) {
+  const unicas = [...new Set(chaves)];
+  const emUso = new Set<string>();
+  for (let i = 0; i < unicas.length; i += 1000) {
+    const linhas = await prisma.documento.findMany({
+      where: { chave: { in: unicas.slice(i, i + 1000) } },
+      select: { chave: true },
+    });
+    for (const l of linhas) emUso.add(l.chave);
+  }
+  const livres = unicas.filter((c) => !emUso.has(c));
+  for (let i = 0; i < livres.length; i += 10) {
     await Promise.all(
-      chaves.slice(i, i + 10).map((c) =>
+      livres.slice(i, i + 10).map((c) =>
         apagarDoBucket(c).catch((e) => console.error('[documentos] R2:', e)),
       ),
     );
@@ -180,6 +264,6 @@ export async function limparOrfaosDocumentos(): Promise<number> {
   }
 
   const orfas = antigos.filter((c) => !usadas.has(c)).slice(0, MAXIMO_POR_LIMPEZA);
-  await apagarChaves(orfas);
+  await apagarSeSemUso(orfas);
   return orfas.length;
 }
