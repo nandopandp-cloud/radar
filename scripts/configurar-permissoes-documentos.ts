@@ -1,13 +1,14 @@
 /**
  * Configuração inicial das permissões da área de documentos (28/11/2026):
  *
- *   Gestores (veem tudo e decidem as permissões): Fernanda, Fernando, André
- *   Gabrielle Pereira: CLIENTES › PESSOA JURÍDICA (e tudo dentro), ver e editar
- *   Gabrielle Moreira: … › PESSOA JURÍDICA › DEPARTAMENTO PESSOAL, ver e editar
+ *   Gestores (veem tudo e decidem as permissões): Fernanda, André e a conta
+ *     de demonstração (a que o Fernando usa)
+ *   Gabrielle Sousa:   CLIENTES › PESSOA JURÍDICA (e tudo dentro), ver e editar
+ *   Gabriele Moreira:  … › PESSOA JURÍDICA › DEPARTAMENTO PESSOAL, ver e editar
  *   Sophia:            … › DEPARTAMENTO PESSOAL e DEPARTAMENTO FISCAL, ver e editar
  *
  * As pessoas são achadas pelo nome (sem diferença de caixa ou acento, todas
- * as palavras precisam aparecer). Se um nome não achar ninguém, ou achar mais
+ * as palavras precisam aparecer) ou, quando o texto tem "@", pelo e-mail. Se um nome não achar ninguém, ou achar mais
  * de uma conta, o script para e não grava nada — aí é só ajustar o nome aqui.
  * Depois disso, as permissões se cuidam pela tela (aba Permissões).
  *
@@ -27,11 +28,12 @@ const prisma = new PrismaClient({ datasources: { db: { url: process.env.DATABASE
 const APLICAR = process.argv.includes('--aplicar');
 const AUTOR = 'Configuração inicial';
 
-const GESTORES = ['Fernanda', 'Fernando', 'André'];
+const GESTORES = ['Fernanda', 'André', 'demonstracao.perfil@exemplo.com'];
 
 /** Ids fixos da árvore criada pela migration 20261128120000_documentos. */
 const LIBERACOES: { pessoa: string; pastas: string[] }[] = [
-  { pessoa: 'Gabrielle Pereira', pastas: ['msa-pj'] },
+  // Pedida como "Gabrielle Pereira"; no Radar a conta é Gabrielle Sousa.
+  { pessoa: 'Gabrielle Sousa', pastas: ['msa-pj'] },
   // Cadastrada como "Gabriele", com um L só.
   { pessoa: 'Gabriele Moreira', pastas: ['msa-pj-pessoal'] },
   { pessoa: 'Sophia', pastas: ['msa-pj-pessoal', 'msa-pj-fiscal'] },
@@ -55,11 +57,13 @@ async function main() {
   const problemas: string[] = [];
   function acharPessoa(nome: string) {
     const palavras = norm(nome).split(/\s+/);
-    const achados = usuarios.filter((u) => {
-      const alvo = norm(u.nome).split(/\s+/);
-      // Palavra inteira: "Fernando" não pode achar "Fernanda".
-      return palavras.every((p) => alvo.includes(p));
-    });
+    const achados = nome.includes('@')
+      ? usuarios.filter((u) => u.email.toLowerCase() === nome.toLowerCase())
+      : usuarios.filter((u) => {
+          const alvo = norm(u.nome).split(/\s+/);
+          // Palavra inteira: "Fernando" não pode achar "Fernanda".
+          return palavras.every((p) => alvo.includes(p));
+        });
     if (achados.length !== 1) {
       problemas.push(
         achados.length === 0
