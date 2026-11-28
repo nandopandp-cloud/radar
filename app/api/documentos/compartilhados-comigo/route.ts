@@ -45,6 +45,8 @@ export async function GET() {
           paiId: completo ? p.paiId : null,
           arquivos: _count.documentos,
           compartilhadaCom: 0,
+          editavel: !check.escopo || check.escopo.editaveis.has(p.id),
+          raiz: Boolean(check.escopo?.raizes.has(p.id)),
           criadoEm: p.criadoEm.toISOString(),
           atualizadoEm: p.atualizadoEm.toISOString(),
         },

@@ -16,7 +16,8 @@
     "db:seed-admin": "node --experimental-strip-types scripts/seed-admin.ts",
     "db:popular-gamificacao": "node --experimental-strip-types scripts/popular-gamificacao.ts",
     "db:liberar-arquivos-demo": "node --experimental-strip-types scripts/liberar-arquivos-demo.ts",
-    "db:importar-drive": "node --experimental-strip-types scripts/importar-drive.ts"
+    "db:importar-drive": "node --experimental-strip-types scripts/importar-drive.ts",
+    "db:configurar-permissoes-documentos": "node --experimental-strip-types scripts/configurar-permissoes-documentos.ts"
   },
   "dependencies": {
     "@prisma/client": "^6.19.3",

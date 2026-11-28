@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import {
-  acessoADocumentos, acessoCompleto, confirmarDocumentos, escopoDe, paraUI, SELECT_DOCUMENTO,
+  acessoADocumentos, confirmarDocumentos, negado, paraUI, podeEditarDentro, SELECT_DOCUMENTO,
 } from '@/lib/documentos-servidor';
 import { MAXIMO_POR_ENVIO } from '@/lib/documentos';
 import { registrarAtividade } from '@/lib/registrar-atividade';
@@ -20,7 +20,7 @@ export async function GET(req: Request) {
   const check = await acessoADocumentos();
   if ('erro' in check) return NextResponse.json({ erro: check.erro }, { status: check.codigo });
 
-  const escopo = check.modo === 'compartilhado' ? await escopoDe(check.sessao.sub) : null;
+  const escopo = check.escopo;
   const visiveis = escopo
     ? { OR: [{ pastaId: { in: [...escopo.pastas] } }, { id: { in: [...escopo.documentos] } }] }
     : {};
@@ -34,7 +34,7 @@ export async function GET(req: Request) {
 
   if (pastaId) {
     if (escopo && !escopo.pastas.has(pastaId)) {
-      return NextResponse.json({ erro: 'Esta pasta não foi compartilhada com você.' }, { status: 403 });
+      return NextResponse.json({ erro: 'Esta pasta não foi liberada para você.' }, { status: 403 });
     }
     const docs = await prisma.documento.findMany({
       where: { pastaId },
@@ -69,11 +69,15 @@ export async function GET(req: Request) {
 
 /** Registra na pasta os arquivos que o navegador já subiu ao R2. */
 export async function POST(req: Request) {
-  const check = await acessoCompleto();
+  const check = await acessoADocumentos();
   if ('erro' in check) return NextResponse.json({ erro: check.erro }, { status: check.codigo });
 
   const corpo = await req.json().catch(() => null);
   const pastaId = typeof corpo?.pastaId === 'string' ? corpo.pastaId : '';
+  if (!podeEditarDentro(check, pastaId || null)) {
+    const n = negado();
+    return NextResponse.json({ erro: n.erro }, { status: n.codigo });
+  }
   const lista: unknown[] = Array.isArray(corpo?.arquivos) ? corpo.arquivos : [];
   if (lista.length === 0 || lista.length > MAXIMO_POR_ENVIO) {
     return NextResponse.json({ erro: 'Nenhum arquivo para registrar.' }, { status: 400 });

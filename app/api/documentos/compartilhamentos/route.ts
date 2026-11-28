@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import type { PessoaCompartilhavel } from '@/lib/documentos';
-import { acessoCompleto } from '@/lib/documentos-servidor';
+import { acessoDeGestor } from '@/lib/documentos-servidor';
 
 export const dynamic = 'force-dynamic';
 
@@ -22,7 +22,7 @@ async function lerAlvo(fonte: { pastaId?: unknown; documentoId?: unknown }): Pro
 
 /** Quem já recebeu o item e a lista de pessoas que podem receber. */
 export async function GET(req: Request) {
-  const check = await acessoCompleto();
+  const check = await acessoDeGestor();
   if ('erro' in check) return NextResponse.json({ erro: check.erro }, { status: check.codigo });
 
   const p = new URL(req.url).searchParams;
@@ -34,12 +34,13 @@ export async function GET(req: Request) {
     prisma.usuario.findMany({
       where: { ativo: true, id: { not: check.sessao.sub } },
       orderBy: { nome: 'asc' },
-      select: { id: true, nome: true, avatar: true, recursosExperimentais: true },
+      select: { id: true, nome: true, avatar: true, recursosExperimentais: true, gestorDocumentos: true },
     }),
   ]);
 
   const pessoas: PessoaCompartilhavel[] = usuarios.map((u) => ({
-    id: u.id, nome: u.nome, avatar: u.avatar, acessoCompleto: u.recursosExperimentais,
+    id: u.id, nome: u.nome, avatar: u.avatar,
+    acessoCompleto: u.gestorDocumentos || u.recursosExperimentais,
   }));
   return NextResponse.json({ atuais: atuais.map((a) => a.usuarioId), pessoas });
 }
@@ -51,7 +52,7 @@ export async function GET(req: Request) {
  * serve para o item aparecer na aba "Compartilhados comigo" delas.
  */
 export async function PUT(req: Request) {
-  const check = await acessoCompleto();
+  const check = await acessoDeGestor();
   if ('erro' in check) return NextResponse.json({ erro: check.erro }, { status: check.codigo });
 
   const corpo = await req.json().catch(() => null);

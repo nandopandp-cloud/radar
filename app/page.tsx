@@ -18,10 +18,11 @@ export default async function Pagina() {
     select: {
       avatar: true,
       recursosExperimentais: true,
+      gestorDocumentos: true,
       _count: { select: { compartilhamentos: true } },
     },
   });
-  const documentos = usuario?.recursosExperimentais
+  const documentos = usuario?.gestorDocumentos || usuario?.recursosExperimentais
     ? 'completo'
     : usuario?._count.compartilhamentos ? 'compartilhado' : null;
 

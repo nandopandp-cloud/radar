@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { validarNomePasta } from '@/lib/documentos';
 import {
-  acessoADocumentos, acessoCompleto, escopoDe, listarPastas, nomeOcupado, paraUI, SELECT_DOCUMENTO,
+  acessoADocumentos, listarPastas, negado, nomeOcupado, paraUI, podeEditarDentro, SELECT_DOCUMENTO,
 } from '@/lib/documentos-servidor';
 
 export const dynamic = 'force-dynamic';
@@ -17,8 +17,8 @@ export async function GET() {
   const check = await acessoADocumentos();
   if ('erro' in check) return NextResponse.json({ erro: check.erro }, { status: check.codigo });
 
-  if (check.modo === 'compartilhado') {
-    const escopo = await escopoDe(check.sessao.sub);
+  if (check.escopo) {
+    const escopo = check.escopo;
     const [pastas, avulsos] = await Promise.all([
       listarPastas(escopo),
       prisma.documento.findMany({
@@ -32,6 +32,8 @@ export async function GET() {
       pastas,
       avulsos: avulsos.map((d) => ({ ...paraUI(d), compartilhadoCom: 0 })),
       armazenamento: null,
+      compartilhadosComigo: escopo.raizes.size + escopo.documentos.size,
+      podeEditarAlgo: escopo.editaveis.size > 0,
     });
   }
 
@@ -47,16 +49,21 @@ export async function GET() {
     armazenamento: { bytes: total._sum.tamanho ?? 0, arquivos: total._count._all },
     // Quantos itens a aba "Compartilhados comigo" tem; zero esconde a aba.
     compartilhadosComigo,
+    podeEditarAlgo: true,
   });
 }
 
 export async function POST(req: Request) {
-  const check = await acessoCompleto();
+  const check = await acessoADocumentos();
   if ('erro' in check) return NextResponse.json({ erro: check.erro }, { status: check.codigo });
 
   const corpo = await req.json().catch(() => null);
   const nome = typeof corpo?.nome === 'string' ? corpo.nome.trim() : '';
   const paiId = typeof corpo?.paiId === 'string' && corpo.paiId ? corpo.paiId : null;
+  if (!podeEditarDentro(check, paiId)) {
+    const n = negado();
+    return NextResponse.json({ erro: n.erro }, { status: n.codigo });
+  }
 
   const invalido = validarNomePasta(nome);
   if (invalido) return NextResponse.json({ erro: invalido }, { status: 400 });

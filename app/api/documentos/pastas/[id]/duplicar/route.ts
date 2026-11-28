@@ -2,7 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { nomeDeCopia } from '@/lib/documentos';
-import { acessoCompleto, idsDaSubarvore, nomeOcupado } from '@/lib/documentos-servidor';
+import {
+  acessoADocumentos, idsDaSubarvore, negado, nomeOcupado, podeAlterarPasta,
+} from '@/lib/documentos-servidor';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -20,8 +22,14 @@ const MAXIMO_ITENS = 5000;
  */
 export async function POST(_req: Request, { params }: Ctx) {
   const { id } = await params;
-  const check = await acessoCompleto();
+  const check = await acessoADocumentos();
   if ('erro' in check) return NextResponse.json({ erro: check.erro }, { status: check.codigo });
+  // A cópia nasce ao lado da original: quem não pode mexer na pasta liberada
+  // (a raiz do que recebeu) também não pode criar coisas ao lado dela.
+  if (!podeAlterarPasta(check, id)) {
+    const n = negado();
+    return NextResponse.json({ erro: n.erro }, { status: n.codigo });
+  }
 
   const original = await prisma.pasta.findUnique({
     where: { id },

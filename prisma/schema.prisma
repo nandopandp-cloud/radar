@@ -28,6 +28,9 @@ model Usuario {
   /// porque são telas em validação, mostradas primeiro na conta de
   /// demonstração antes de valerem para todo o time.
   recursosExperimentais Boolean @default(false)
+  /// Gestor da área de documentos: vê todas as pastas e decide quem acessa
+  /// cada uma (tela Permissões). Independe do perfil ADMIN do Radar.
+  gestorDocumentos Boolean @default(false)
   criadoEm  DateTime @default(now())
 
   demandas  Demanda[]
@@ -484,8 +487,13 @@ model Documento {
   @@index([chave])
 }
 
-/// Acesso pontual a uma pasta (com tudo o que há dentro) ou a um documento,
-/// para quem não tem a área de documentos liberada. Só leitura: ver e baixar.
+/// Acesso de uma pessoa a uma pasta (com tudo o que há dentro) ou a um
+/// documento. É ao mesmo tempo o "compartilhar" e a permissão por pasta:
+/// - nivel "ver": abrir e baixar;
+/// - nivel "editar" (só em pasta): também enviar, criar, renomear, mover e
+///   excluir o que está DENTRO dela — a pasta liberada em si não.
+/// Gestores de documentos não precisam disso: veem tudo. Para eles, um
+/// compartilhamento só faz o item aparecer em "Compartilhados comigo".
 /// Exatamente um entre pastaId e documentoId é preenchido.
 model Compartilhamento {
   id          String     @id @default(cuid())
@@ -495,6 +503,8 @@ model Compartilhamento {
   pasta       Pasta?     @relation(fields: [pastaId], references: [id], onDelete: Cascade)
   documentoId String?
   documento   Documento? @relation(fields: [documentoId], references: [id], onDelete: Cascade)
+
+  nivel       String     @default("ver")
 
   criadoPorNome String
   criadoEm      DateTime @default(now())

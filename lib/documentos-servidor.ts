@@ -8,68 +8,105 @@ import {
   type ModoDocumentos, type PastaUI,
 } from '@/lib/documentos';
 
-type Acesso =
-  | { sessao: Sessao; modo: ModoDocumentos }
-  | { erro: string; codigo: number };
+/**
+ * O que uma pessoa sem acesso completo enxerga e onde pode mexer: as pastas
+ * liberadas (ou compartilhadas) com tudo o que há abaixo delas, mais os
+ * arquivos compartilhados um a um.
+ */
+export type Escopo = {
+  /** Pastas liberadas diretamente — viram a raiz da árvore dela. */
+  raizes: Set<string>;
+  /** Raízes e todas as subpastas: o que ela vê. */
+  pastas: Set<string>;
+  /** Pastas onde ela pode mexer no conteúdo: as liberadas com "editar" e as de dentro. */
+  editaveis: Set<string>;
+  /** Arquivos compartilhados diretamente (a pasta deles pode não estar visível). */
+  documentos: Set<string>;
+};
+
+export type AcessoOk = {
+  sessao: Sessao;
+  /**
+   * "completo": gestor de documentos (ou conta com recursos experimentais, a
+   * de teste) — vê tudo, mexe em tudo e decide as permissões.
+   * "compartilhado": só o que foi liberado para a pessoa (ver `escopo`).
+   */
+  modo: ModoDocumentos;
+  /** Nulo no modo completo. */
+  escopo: Escopo | null;
+};
+
+type Acesso = AcessoOk | { erro: string; codigo: number };
 
 /**
- * Quem pode usar a área de documentos, e como.
- *
- * - "completo": a área está liberada para a conta. Enquanto ela está em
- *   avaliação, é quem tem os recursos experimentais (a conta de demonstração).
- * - "compartilhado": a conta não tem a área, mas alguém compartilhou com ela
- *   uma pasta ou um arquivo. Só leitura, e só do que foi compartilhado.
- *
- * Tudo é lido do banco a cada chamada: desligar a flag ou remover um
- * compartilhamento corta o acesso na hora, sem esperar o cookie expirar.
+ * Quem pode usar a área de documentos, e como. Tudo é lido do banco a cada
+ * chamada: tirar a marcação de gestor ou uma permissão corta o acesso na
+ * hora, sem esperar o cookie da sessão expirar.
  */
 export async function acessoADocumentos(): Promise<Acesso> {
   const sessao = await sessaoAtual();
   if (!sessao) return { erro: 'Não autenticado.', codigo: 401 };
   const usuario = await prisma.usuario.findUnique({
     where: { id: sessao.sub },
-    select: { ativo: true, recursosExperimentais: true, _count: { select: { compartilhamentos: true } } },
+    select: {
+      ativo: true, recursosExperimentais: true, gestorDocumentos: true,
+      _count: { select: { compartilhamentos: true } },
+    },
   });
   if (!usuario?.ativo) return { erro: 'Não autenticado.', codigo: 401 };
-  if (usuario.recursosExperimentais) return { sessao, modo: 'completo' };
-  if (usuario._count.compartilhamentos > 0) return { sessao, modo: 'compartilhado' };
-  return { erro: 'A área de documentos ainda não está liberada para a sua conta.', codigo: 403 };
+  if (usuario.gestorDocumentos || usuario.recursosExperimentais) {
+    return { sessao, modo: 'completo', escopo: null };
+  }
+  if (usuario._count.compartilhamentos > 0) {
+    return { sessao, modo: 'compartilhado', escopo: await escopoDe(sessao.sub) };
+  }
+  return { erro: 'Nenhuma pasta foi liberada para você ainda.', codigo: 403 };
 }
 
-/** Para ações que alteram algo: quem só recebeu compartilhamentos apenas lê. */
-export async function acessoCompleto(): Promise<
-  { sessao: Sessao } | { erro: string; codigo: number }
-> {
+/** Só gestores: compartilhar e cuidar das permissões. */
+export async function acessoDeGestor(): Promise<Acesso> {
   const check = await acessoADocumentos();
   if ('erro' in check) return check;
   if (check.modo !== 'completo') {
-    return { erro: 'Você tem acesso só de leitura ao que foi compartilhado com você.', codigo: 403 };
+    return { erro: 'Só os gestores de documentos podem fazer isso.', codigo: 403 };
   }
-  return { sessao: check.sessao };
+  return check;
+}
+
+const SEM_PERMISSAO = 'Você não tem permissão para alterar esta pasta.';
+
+/** Pode criar pastas ou enviar arquivos dentro desta pasta? (null = primeiro nível) */
+export function podeEditarDentro(a: AcessoOk, pastaId: string | null): boolean {
+  if (!a.escopo) return true;
+  return pastaId !== null && a.escopo.editaveis.has(pastaId);
 }
 
 /**
- * O que uma pessoa em modo "compartilhado" enxerga: as pastas compartilhadas
- * com tudo o que há abaixo delas, mais os arquivos compartilhados um a um.
+ * Pode renomear, mover, personalizar, duplicar ou excluir esta pasta? A pasta
+ * liberada em si não: só o que está dentro dela.
  */
-export type Escopo = {
-  /** Pastas compartilhadas diretamente — viram a raiz da árvore dela. */
-  raizes: Set<string>;
-  /** Raízes e todas as subpastas. */
-  pastas: Set<string>;
-  /** Arquivos compartilhados diretamente (a pasta deles pode não estar visível). */
-  documentos: Set<string>;
-};
+export function podeAlterarPasta(a: AcessoOk, pastaId: string): boolean {
+  if (!a.escopo) return true;
+  return a.escopo.editaveis.has(pastaId) && !a.escopo.raizes.has(pastaId);
+}
+
+export function negado() {
+  return { erro: SEM_PERMISSAO, codigo: 403 } as const;
+}
 
 export async function escopoDe(usuarioId: string): Promise<Escopo> {
   const itens = await prisma.compartilhamento.findMany({
     where: { usuarioId },
-    select: { pastaId: true, documentoId: true },
+    select: { pastaId: true, documentoId: true, nivel: true },
   });
   const raizes = new Set(itens.flatMap((i) => (i.pastaId ? [i.pastaId] : [])));
+  const raizesEditaveis = itens.flatMap((i) => (i.pastaId && i.nivel === 'editar' ? [i.pastaId] : []));
   const documentos = new Set(itens.flatMap((i) => (i.documentoId ? [i.documentoId] : [])));
-  const pastas = new Set(await idsDaSubarvoreDeVarias([...raizes]));
-  return { raizes, pastas, documentos };
+  const [pastas, editaveis] = await Promise.all([
+    idsDaSubarvoreDeVarias([...raizes]),
+    idsDaSubarvoreDeVarias(raizesEditaveis),
+  ]);
+  return { raizes, pastas: new Set(pastas), editaveis: new Set(editaveis), documentos };
 }
 
 /** Pode ver o documento? Para o modo completo, sempre. */
@@ -139,6 +176,8 @@ export async function listarPastas(escopo: Escopo | null = null): Promise<PastaU
       paiId: escopo?.raizes.has(p.id) ? null : p.paiId,
       arquivos: porPasta.get(p.id) ?? 0,
       compartilhadaCom: escopo ? 0 : _count.compartilhamentos,
+      editavel: !escopo || escopo.editaveis.has(p.id),
+      raiz: Boolean(escopo?.raizes.has(p.id)),
       criadoEm: p.criadoEm.toISOString(),
       atualizadoEm: p.atualizadoEm.toISOString(),
     }))
@@ -154,25 +193,26 @@ export async function nomeOcupado(paiId: string | null, nome: string, excetoId?:
   return irmas.some((p) => mesmoNome(p.nome, nome));
 }
 
-/** A pasta e todas as que estão abaixo dela, em qualquer nível, nível a nível. */
+/**
+ * A pasta e todas as que estão abaixo dela, em qualquer nível, numa consulta
+ * recursiva só. Vem em ordem de profundidade (pai antes de filho), o que a
+ * cópia de pastas precisa para respeitar a chave estrangeira.
+ */
 export async function idsDaSubarvore(pastaId: string): Promise<string[]> {
   return idsDaSubarvoreDeVarias([pastaId]);
 }
 
 async function idsDaSubarvoreDeVarias(raizes: string[]): Promise<string[]> {
-  const vistos = new Set(raizes);
-  const ids = [...raizes];
-  let nivel = [...raizes];
-  while (nivel.length > 0) {
-    const filhas = await prisma.pasta.findMany({
-      where: { paiId: { in: nivel } },
-      select: { id: true },
-    });
-    nivel = filhas.map((f) => f.id).filter((id) => !vistos.has(id));
-    for (const id of nivel) vistos.add(id);
-    ids.push(...nivel);
-  }
-  return ids;
+  if (raizes.length === 0) return [];
+  const linhas = await prisma.$queryRaw<{ id: string }[]>`
+    WITH RECURSIVE sub(id, profundidade) AS (
+      SELECT id, 0 FROM "Pasta" WHERE id = ANY(${raizes})
+      UNION ALL
+      SELECT p.id, s.profundidade + 1 FROM "Pasta" p JOIN sub s ON p."paiId" = s.id
+    )
+    SELECT id FROM sub GROUP BY id ORDER BY MIN(profundidade)
+  `;
+  return linhas.map((l) => l.id);
 }
 
 /**

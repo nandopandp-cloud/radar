@@ -1,7 +1,9 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { nomeDeCopia } from '@/lib/documentos';
-import { acessoCompleto, paraUI, SELECT_DOCUMENTO } from '@/lib/documentos-servidor';
+import {
+  acessoADocumentos, negado, paraUI, podeEditarDentro, SELECT_DOCUMENTO,
+} from '@/lib/documentos-servidor';
 import { registrarAtividade } from '@/lib/registrar-atividade';
 
 export const dynamic = 'force-dynamic';
@@ -15,7 +17,7 @@ type Ctx = { params: Promise<{ id: string }> };
  */
 export async function POST(_req: Request, { params }: Ctx) {
   const { id } = await params;
-  const check = await acessoCompleto();
+  const check = await acessoADocumentos();
   if ('erro' in check) return NextResponse.json({ erro: check.erro }, { status: check.codigo });
 
   const doc = await prisma.documento.findUnique({
@@ -23,6 +25,10 @@ export async function POST(_req: Request, { params }: Ctx) {
     select: { pastaId: true, nome: true, tipo: true, tamanho: true, chave: true, origem: true },
   });
   if (!doc) return NextResponse.json({ erro: 'Arquivo não encontrado.' }, { status: 404 });
+  if (!podeEditarDentro(check, doc.pastaId)) {
+    const n = negado();
+    return NextResponse.json({ erro: n.erro }, { status: n.codigo });
+  }
 
   const irmaos = new Set(
     (await prisma.documento.findMany({ where: { pastaId: doc.pastaId }, select: { nome: true } }))

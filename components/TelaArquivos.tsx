@@ -6,6 +6,7 @@ import { ModalCompartilhar } from '@/components/ModalCompartilhar';
 import { ModalMover } from '@/components/ModalMover';
 import { PopoverAparencia } from '@/components/PopoverAparencia';
 import { PainelArquivo, type AcoesDeEdicao, type Selecao } from '@/components/PainelArquivo';
+import { PermissoesDocumentos } from '@/components/PermissoesDocumentos';
 import { useDialogo } from '@/components/Dialogo';
 import {
   IconeBaixo, IconeBusca, IconeDireita, IconeEnviar, IconeEquipe, IconeGrade, IconeLista,
@@ -18,7 +19,14 @@ import {
 } from '@/lib/documentos';
 import type { Notificar } from '@/lib/tipos';
 
-type Aba = 'pastas' | 'recentes' | 'compartilhados';
+type Aba = 'pastas' | 'recentes' | 'compartilhados' | 'permissoes';
+
+/** O que a pessoa pode fazer em cada pasta ou arquivo. Ver `pode` na tela. */
+type Pode = {
+  criarEm: (pastaId: string | null) => boolean;
+  alterarPasta: (p: PastaUI) => boolean;
+  alterarDocumento: (d: DocumentoUI) => boolean;
+};
 
 /** Quantos arquivos sobem ao R2 em paralelo. */
 const ENVIOS_SIMULTANEOS = 3;
@@ -33,7 +41,7 @@ const ENVIOS_SIMULTANEOS = 3;
  * - compartilhado: quem só recebeu itens compartilhados vê e baixa esses
  *   itens, sem alterar nada.
  */
-export function TelaArquivos({ notificar }: { notificar: Notificar }) {
+export function TelaArquivos({ notificar, sessaoId }: { notificar: Notificar; sessaoId?: string }) {
   const { confirmar, pedirTexto } = useDialogo();
 
   const [modo, setModo] = useState<ModoDocumentos | null>(null);
@@ -54,6 +62,8 @@ export function TelaArquivos({ notificar }: { notificar: Notificar }) {
   const [compartilhando, setCompartilhando] = useState<Selecao | null>(null);
   /** Quantos itens foram compartilhados com a pessoa; zero esconde a aba. */
   const [qtdComigo, setQtdComigo] = useState(0);
+  /** Colaborador com alguma pasta liberada para editar (gestores: sempre). */
+  const [podeEditarAlgo, setPodeEditarAlgo] = useState(false);
   const [comigo, setComigo] = useState<CompartilhadoComigo[] | null>(null);
   const [movendo, setMovendo] = useState<Selecao | null>(null);
   /** Balão rápido de cor e emoji: qual pasta e onde ele abre na tela. */
@@ -81,6 +91,7 @@ export function TelaArquivos({ notificar }: { notificar: Notificar }) {
     setAvulsos(dados.avulsos ?? []);
     setArmazenamento(dados.armazenamento);
     setQtdComigo(dados.compartilhadosComigo ?? 0);
+    setPodeEditarAlgo(Boolean(dados.podeEditarAlgo));
   }, [notificar]);
 
   const carregarDocumentos = useCallback(async () => {
@@ -182,6 +193,17 @@ export function TelaArquivos({ notificar }: { notificar: Notificar }) {
     }
     return { subpastas, arquivos };
   }, [porId, filhasDe]);
+
+  /*
+   * Permissões, espelhando o servidor (que é quem decide): gestores podem
+   * tudo; colaboradores criam e alteram só dentro das pastas liberadas com
+   * "editar", e não alteram a pasta liberada em si.
+   */
+  const pode: Pode = useMemo(() => ({
+    criarEm: (id) => completo || (id !== null && Boolean(porId.get(id)?.editavel)),
+    alterarPasta: (p) => completo || (p.editavel && !p.raiz),
+    alterarDocumento: (d) => completo || Boolean(porId.get(d.pastaId)?.editavel),
+  }), [completo, porId]);
 
   /** A pasta e todas as que estão abaixo dela — destinos proibidos ao movê-la. */
   const subarvoreDe = useCallback((id: string) => {
@@ -465,7 +487,7 @@ export function TelaArquivos({ notificar }: { notificar: Notificar }) {
 
   /** Props de uma pasta (ou da raiz, com null) que aceita itens soltos sobre ela. */
   function soltavel(destinoId: string | null) {
-    if (!completo) return {};
+    if (!pode.criarEm(destinoId)) return {};
     return {
       onDragOver: (e: React.DragEvent) => {
         const s = arrastado.current;
@@ -571,7 +593,8 @@ export function TelaArquivos({ notificar }: { notificar: Notificar }) {
     }
   }
 
-  const edicao: AcoesDeEdicao | null = completo
+  const edita = completo || podeEditarAlgo;
+  const edicao: AcoesDeEdicao | null = edita
     ? {
         aoNovaSubpasta: (id) => novaPasta(id),
         aoRenomearPasta: renomearPasta,
@@ -587,12 +610,12 @@ export function TelaArquivos({ notificar }: { notificar: Notificar }) {
     : null;
 
   /** Abre o balão de cor e emoji num ponto da tela. Nulo no modo só leitura. */
-  const abrirAparencia: AbrirAparencia | null = completo
-    ? (pasta, ponto) => setAparencia({ pastaId: pasta.id, ...ponto })
+  const abrirAparencia: AbrirAparencia | null = edita
+    ? (pasta, ponto) => { if (pode.alterarPasta(pasta)) setAparencia({ pastaId: pasta.id, ...ponto }); }
     : null;
 
   /** O que a árvore, a lista e a grade precisam para arrastar e soltar. */
-  const arraste: Arraste | null = completo
+  const arraste: Arraste | null = edita
     ? { comecar: comecarArraste, terminar: terminarArraste, soltavel, alvo: alvoArraste }
     : null;
 
@@ -604,8 +627,9 @@ export function TelaArquivos({ notificar }: { notificar: Notificar }) {
     : !completo && aba === 'pastas' && pastaAtual === null ? avulsos : documentos;
   const vazioNaPasta =
     !buscando && aba === 'pastas' && !carregandoDocs && subpastas.length === 0 && docsDaVez.length === 0;
-  const podeEnviar = completo && aba === 'pastas' && pastaAtual !== null && !buscando;
-  const nomeDaRaiz = completo ? 'Documentos' : 'Compartilhados comigo';
+  const podeEnviar = aba === 'pastas' && pastaAtual !== null && !buscando && pode.criarEm(pastaAtual);
+  const podeCriarAqui = aba === 'pastas' && pode.criarEm(pastaAtual);
+  const nomeDaRaiz = completo ? 'Documentos' : 'Liberados para você';
 
   return (
     <div className="arq">
@@ -614,7 +638,7 @@ export function TelaArquivos({ notificar }: { notificar: Notificar }) {
           <h1 className="saudacao">Documentos</h1>
           <p className="saudacao-sub">
             {modo === 'compartilhado'
-              ? 'Pastas e arquivos que compartilharam com você.'
+              ? 'As pastas e os arquivos liberados para você.'
               : 'As pastas da MSA, guardadas no Radar.'}
           </p>
         </div>
@@ -632,14 +656,15 @@ export function TelaArquivos({ notificar }: { notificar: Notificar }) {
         </div>
       </div>
 
-      {completo && (
+      {modo && (
         <nav className="arq-abas" role="tablist">
           {([
             ['pastas', 'Pastas', 0],
             ['recentes', 'Recentes', 0],
             // Só aparece quando alguém compartilhou algo com a pessoa.
-            ...(qtdComigo > 0 || aba === 'compartilhados'
+            ...(completo && (qtdComigo > 0 || aba === 'compartilhados')
               ? [['compartilhados', 'Compartilhados comigo', qtdComigo]] : []),
+            ...(completo ? [['permissoes', 'Permissões', 0]] : []),
           ] as [Aba, string, number][]).map(([id, rotulo, contagem]) => (
             <button
               key={id}
@@ -655,10 +680,15 @@ export function TelaArquivos({ notificar }: { notificar: Notificar }) {
         </nav>
       )}
 
-      <div className="arq-acoes-barra">
-        {completo && (
+      <div className="arq-acoes-barra" hidden={aba === 'permissoes'}>
+        {edita && (
           <>
-            <button className="btn btn-primario" onClick={() => novaPasta()} disabled={aba !== 'pastas'}>
+            <button
+              className="btn btn-primario"
+              onClick={() => novaPasta()}
+              disabled={!podeCriarAqui}
+              title={podeCriarAqui ? undefined : 'Abra uma pasta em que você pode criar coisas'}
+            >
               <IconeMais size={17} /> Nova pasta
             </button>
             <button
@@ -702,11 +732,24 @@ export function TelaArquivos({ notificar }: { notificar: Notificar }) {
         </div>
       </div>
 
+      {aba === 'permissoes' && completo ? (
+        pastas === null ? (
+          <div className="vazio"><p className="vazio-texto">Carregando…</p></div>
+        ) : (
+          <PermissoesDocumentos
+            sessaoId={sessaoId ?? null}
+            pastas={pastas}
+            filhasDe={filhasDe}
+            caminhoDe={caminhoDe}
+            notificar={notificar}
+          />
+        )
+      ) : (
       <div className={`arq-corpo${selecao ? ' com-painel' : ''}`}>
         <aside className="arq-lateral">
           <div className="arq-bloco">
             <div className="arq-bloco-titulo simples arq-bloco-titulo-acao">
-              <span>{completo ? 'Pastas' : 'Compartilhados comigo'}</span>
+              <span>{completo ? 'Pastas' : 'Liberados para você'}</span>
               {completo && (
                 <button
                   className="btn-icone arq-no-mais"
@@ -727,9 +770,10 @@ export function TelaArquivos({ notificar }: { notificar: Notificar }) {
                 pastaAtual={aba === 'pastas' ? pastaAtual : undefined}
                 abertas={abertas}
                 aoAbrir={abrirPasta}
-                aoNovaSubpasta={completo ? (id) => novaPasta(id) : null}
+                aoNovaSubpasta={edita ? (id) => novaPasta(id) : null}
                 aoAparencia={abrirAparencia}
                 arraste={arraste}
+                pode={pode}
                 aoAlternar={(id) => setAbertas((a) => {
                   const nova = new Set(a);
                   if (nova.has(id)) nova.delete(id); else nova.add(id);
@@ -829,6 +873,7 @@ export function TelaArquivos({ notificar }: { notificar: Notificar }) {
             <div className="vazio"><p className="vazio-texto">Carregando…</p></div>
           ) : mostrarComigo && !buscando ? (
             <ListaComigo
+              rotuloPor={completo ? 'Compartilhado por' : 'Liberado por'}
               itens={comigo}
               selecao={selecao}
               aoAbrirPasta={abrirPasta}
@@ -839,13 +884,13 @@ export function TelaArquivos({ notificar }: { notificar: Notificar }) {
               <div className="vazio-icone">📁</div>
               <div className="vazio-titulo">Pasta vazia</div>
               <p className="vazio-texto">
-                {!completo
-                  ? 'Nada foi compartilhado aqui ainda.'
+                {!podeCriarAqui
+                  ? 'Não há nada aqui ainda.'
                   : pastaAtual
                     ? 'Crie uma subpasta ou arraste arquivos para cá.'
                     : 'Crie a primeira pasta para começar.'}
               </p>
-              {completo && (
+              {podeCriarAqui && (
                 <button className="btn btn-secundario" onClick={() => novaPasta()}>
                   <IconeMais size={16} /> Nova pasta
                 </button>
@@ -857,6 +902,7 @@ export function TelaArquivos({ notificar }: { notificar: Notificar }) {
               documentos={docsDaVez}
               arraste={arraste}
               aoAparencia={abrirAparencia}
+              pode={pode}
               selecao={selecao}
               aoAbrirPasta={abrirPasta}
               aoSelecionar={setSelecao}
@@ -869,6 +915,7 @@ export function TelaArquivos({ notificar }: { notificar: Notificar }) {
               caminhoDe={caminhoDe}
               arraste={arraste}
               aoAparencia={abrirAparencia}
+              pode={pode}
               selecao={selecao}
               aoAbrirPasta={abrirPasta}
               aoSelecionar={setSelecao}
@@ -885,9 +932,17 @@ export function TelaArquivos({ notificar }: { notificar: Notificar }) {
             aoFechar={() => setSelecao(null)}
             aoAbrirPasta={abrirPasta}
             edicao={edicao}
+            permite={selecao.tipo === 'pasta'
+              ? {
+                  alterar: pode.alterarPasta(selecao.pasta),
+                  criarDentro: pode.criarEm(selecao.pasta.id),
+                  gerir: completo,
+                }
+              : { alterar: pode.alterarDocumento(selecao.documento), criarDentro: false, gerir: completo }}
           />
         )}
       </div>
+      )}
 
       {compartilhando && (
         <ModalCompartilhar
@@ -965,6 +1020,7 @@ type Arraste = {
 
 function Arvore({
   paiId, filhasDe, pastaAtual, abertas, aoAbrir, aoAlternar, aoNovaSubpasta, aoAparencia, arraste,
+  pode,
 }: {
   paiId: string | null;
   filhasDe: (id: string | null) => PastaUI[];
@@ -976,6 +1032,7 @@ function Arvore({
   aoNovaSubpasta: ((paiId: string) => void) | null;
   aoAparencia: AbrirAparencia | null;
   arraste: Arraste | null;
+  pode: Pode;
 }) {
   const filhas = filhasDe(paiId);
   if (filhas.length === 0) return null;
@@ -990,7 +1047,7 @@ function Arvore({
             <div
               className={`arq-no${pastaAtual === p.id ? ' ativo' : ''}${arraste?.alvo === p.id ? ' arq-alvo' : ''}`}
               {...arraste?.soltavel(p.id)}
-              {...menuDeContexto(aoAparencia, p)}
+              {...menuDeContexto(pode.alterarPasta(p) ? aoAparencia : null, p)}
             >
               <button
                 className="arq-no-seta"
@@ -1004,14 +1061,14 @@ function Arvore({
                 className="arq-no-rotulo"
                 onClick={() => aoAbrir(p.id)}
                 title={p.nome}
-                draggable={Boolean(arraste)}
+                draggable={Boolean(arraste) && pode.alterarPasta(p)}
                 onDragStart={arraste ? (e) => arraste.comecar(e, { tipo: 'pasta', pasta: p }) : undefined}
                 onDragEnd={arraste?.terminar}
               >
                 <IconeDePasta pasta={p} />
                 <span className="arq-no-texto">{p.nome}</span>
               </button>
-              {aoAparencia && (
+              {aoAparencia && pode.alterarPasta(p) && (
                 <button
                   className="btn-icone arq-no-mais"
                   onClick={(e) => {
@@ -1024,7 +1081,7 @@ function Arvore({
                   <IconePaleta size={14} />
                 </button>
               )}
-              {aoNovaSubpasta && (
+              {aoNovaSubpasta && pode.criarEm(p.id) && (
                 <button
                   className="btn-icone arq-no-mais"
                   onClick={() => aoNovaSubpasta(p.id)}
@@ -1046,6 +1103,7 @@ function Arvore({
                 aoNovaSubpasta={aoNovaSubpasta}
                 aoAparencia={aoAparencia}
                 arraste={arraste}
+                pode={pode}
               />
             )}
           </li>
@@ -1073,7 +1131,7 @@ function SeloCompartilhado({ quantos }: { quantos: number }) {
 }
 
 function Tabela({
-  pastas, documentos, mostrarLocal, caminhoDe, arraste, aoAparencia, selecao, aoAbrirPasta,
+  pastas, documentos, mostrarLocal, caminhoDe, arraste, aoAparencia, pode, selecao, aoAbrirPasta,
   aoSelecionar, carregando,
 }: {
   pastas: PastaUI[];
@@ -1082,6 +1140,7 @@ function Tabela({
   caminhoDe: (id: string | null) => PastaUI[];
   arraste: Arraste | null;
   aoAparencia: AbrirAparencia | null;
+  pode: Pode;
   selecao: Selecao | null;
   aoAbrirPasta: (id: string) => void;
   aoSelecionar: (s: Selecao) => void;
@@ -1115,11 +1174,11 @@ function Tabela({
               key={p.id}
               className={`linha-clicavel${selecao?.tipo === 'pasta' && selecao.pasta.id === p.id ? ' arq-linha-ativa' : ''}${arraste?.alvo === p.id ? ' arq-alvo' : ''}`}
               onClick={() => aoAbrirPasta(p.id)}
-              draggable={Boolean(arraste)}
+              draggable={Boolean(arraste) && pode.alterarPasta(p)}
               onDragStart={arraste ? (e) => arraste.comecar(e, { tipo: 'pasta', pasta: p }) : undefined}
               onDragEnd={arraste?.terminar}
               {...arraste?.soltavel(p.id)}
-              {...menuDeContexto(aoAparencia, p)}
+              {...menuDeContexto(pode.alterarPasta(p) ? aoAparencia : null, p)}
             >
               <td>
                 <span className="arq-nome-celula">
@@ -1149,7 +1208,7 @@ function Tabela({
               className={`linha-clicavel${selecao?.tipo === 'documento' && selecao.documento.id === d.id ? ' arq-linha-ativa' : ''}`}
               onClick={() => aoSelecionar({ tipo: 'documento', documento: d })}
               onDoubleClick={() => window.open(`/api/documentos/${d.id}`, '_blank', 'noopener')}
-              draggable={Boolean(arraste)}
+              draggable={Boolean(arraste) && pode.alterarDocumento(d)}
               onDragStart={arraste ? (e) => arraste.comecar(e, { tipo: 'documento', documento: d }) : undefined}
               onDragEnd={arraste?.terminar}
             >
@@ -1193,8 +1252,9 @@ function Tabela({
 /* ══ Compartilhados comigo ═══════════════════════════════════════════════ */
 
 function ListaComigo({
-  itens, selecao, aoAbrirPasta, aoSelecionar,
+  rotuloPor, itens, selecao, aoAbrirPasta, aoSelecionar,
 }: {
+  rotuloPor: string;
   itens: CompartilhadoComigo[] | null;
   selecao: Selecao | null;
   aoAbrirPasta: (id: string) => void;
@@ -1205,7 +1265,7 @@ function ListaComigo({
     return (
       <div className="vazio">
         <div className="vazio-icone">🤝</div>
-        <div className="vazio-titulo">Nada compartilhado com você</div>
+        <div className="vazio-titulo">Nada por aqui ainda</div>
         <p className="vazio-texto">Quando alguém compartilhar uma pasta ou um arquivo, ele aparece aqui.</p>
       </div>
     );
@@ -1217,7 +1277,7 @@ function ListaComigo({
         <thead>
           <tr>
             <th>Nome</th>
-            <th className="col-estreita">Compartilhado por</th>
+            <th className="col-estreita">{rotuloPor}</th>
             <th className="col-estreita">Em</th>
             <th className="col-estreita">Tamanho</th>
             <th className="col-estreita" />
@@ -1289,12 +1349,13 @@ function ListaComigo({
 /* ══ Grade ═══════════════════════════════════════════════════════════════ */
 
 function Grade({
-  pastas, documentos, arraste, aoAparencia, selecao, aoAbrirPasta, aoSelecionar,
+  pastas, documentos, arraste, aoAparencia, pode, selecao, aoAbrirPasta, aoSelecionar,
 }: {
   pastas: PastaUI[];
   documentos: DocumentoUI[];
   arraste: Arraste | null;
   aoAparencia: AbrirAparencia | null;
+  pode: Pode;
   selecao: Selecao | null;
   aoAbrirPasta: (id: string) => void;
   aoSelecionar: (s: Selecao) => void;
@@ -1314,12 +1375,12 @@ function Grade({
           key={p.id}
           className={`arq-cartao-envolto${arraste?.alvo === p.id ? ' arq-alvo' : ''}`}
           {...arraste?.soltavel(p.id)}
-          {...menuDeContexto(aoAparencia, p)}
+          {...menuDeContexto(pode.alterarPasta(p) ? aoAparencia : null, p)}
         >
           <button
             className="arq-cartao"
             onClick={() => aoAbrirPasta(p.id)}
-            draggable={Boolean(arraste)}
+            draggable={Boolean(arraste) && pode.alterarPasta(p)}
             onDragStart={arraste ? (e) => arraste.comecar(e, { tipo: 'pasta', pasta: p }) : undefined}
             onDragEnd={arraste?.terminar}
           >
@@ -1345,7 +1406,7 @@ function Grade({
           className={`arq-cartao${selecao?.tipo === 'documento' && selecao.documento.id === d.id ? ' ativo' : ''}`}
           onClick={() => aoSelecionar({ tipo: 'documento', documento: d })}
           onDoubleClick={() => window.open(`/api/documentos/${d.id}`, '_blank', 'noopener')}
-          draggable={Boolean(arraste)}
+          draggable={Boolean(arraste) && pode.alterarDocumento(d)}
           onDragStart={arraste ? (e) => arraste.comecar(e, { tipo: 'documento', documento: d }) : undefined}
           onDragEnd={arraste?.terminar}
         >

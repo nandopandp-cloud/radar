@@ -266,7 +266,7 @@ export function App({ sessao }: { sessao: SessaoUI }) {
           aoMoverDemanda={moverDemanda}
         />
       ) : aba === 'arquivos' && sessao.documentos ? (
-        <TelaArquivos notificar={notificar} />
+        <TelaArquivos notificar={notificar} sessaoId={sessao.id} />
       ) : aba === 'alertas' && sessao.perfil === 'ADMIN' ? (
         <TelaAlertas sessao={sessao} notificar={notificar} aoDisparar={carregar} />
       ) : aba === 'perfil' ? (

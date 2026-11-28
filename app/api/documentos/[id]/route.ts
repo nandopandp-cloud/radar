@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { ehTipoPerigoso, limparNome } from '@/lib/anexos';
 import {
-  acessoADocumentos, acessoCompleto, apagarSeSemUso, enxergaDocumento, escopoDe,
+  acessoADocumentos, apagarSeSemUso, enxergaDocumento, negado, podeEditarDentro,
 } from '@/lib/documentos-servidor';
 import { linkDeLeitura } from '@/lib/r2';
 
@@ -26,7 +26,7 @@ export async function GET(req: Request, { params }: Ctx) {
   });
   if (!doc) return NextResponse.json({ erro: 'Arquivo não encontrado.' }, { status: 404 });
 
-  const escopo = check.modo === 'compartilhado' ? await escopoDe(check.sessao.sub) : null;
+  const escopo = check.escopo;
   if (!enxergaDocumento(escopo, doc)) {
     return NextResponse.json({ erro: 'Este arquivo não foi compartilhado com você.' }, { status: 403 });
   }
@@ -47,7 +47,7 @@ export async function GET(req: Request, { params }: Ctx) {
 /** Renomear ({ nome }) e mover para outra pasta ({ pastaId }). */
 export async function PATCH(req: Request, { params }: Ctx) {
   const { id } = await params;
-  const check = await acessoCompleto();
+  const check = await acessoADocumentos();
   if ('erro' in check) return NextResponse.json({ erro: check.erro }, { status: check.codigo });
 
   const corpo = await req.json().catch(() => null);
@@ -55,8 +55,12 @@ export async function PATCH(req: Request, { params }: Ctx) {
     return NextResponse.json({ erro: 'JSON inválido.' }, { status: 400 });
   }
 
-  const doc = await prisma.documento.findUnique({ where: { id }, select: { nome: true } });
+  const doc = await prisma.documento.findUnique({ where: { id }, select: { nome: true, pastaId: true } });
   if (!doc) return NextResponse.json({ erro: 'Arquivo não encontrado.' }, { status: 404 });
+  if (!podeEditarDentro(check, doc.pastaId)) {
+    const n = negado();
+    return NextResponse.json({ erro: n.erro }, { status: n.codigo });
+  }
 
   const dados: { nome?: string; pastaId?: string } = {};
   if ('nome' in corpo) {
@@ -70,6 +74,9 @@ export async function PATCH(req: Request, { params }: Ctx) {
     if (!destino || !(await prisma.pasta.findUnique({ where: { id: destino }, select: { id: true } }))) {
       return NextResponse.json({ erro: 'Escolha uma pasta de destino que exista.' }, { status: 400 });
     }
+    if (!podeEditarDentro(check, destino)) {
+      return NextResponse.json({ erro: 'Você não pode mover para essa pasta.' }, { status: 403 });
+    }
     dados.pastaId = destino;
   }
 
@@ -79,11 +86,15 @@ export async function PATCH(req: Request, { params }: Ctx) {
 
 export async function DELETE(_req: Request, { params }: Ctx) {
   const { id } = await params;
-  const check = await acessoCompleto();
+  const check = await acessoADocumentos();
   if ('erro' in check) return NextResponse.json({ erro: check.erro }, { status: check.codigo });
 
-  const doc = await prisma.documento.findUnique({ where: { id }, select: { chave: true } });
+  const doc = await prisma.documento.findUnique({ where: { id }, select: { chave: true, pastaId: true } });
   if (!doc) return NextResponse.json({ erro: 'Arquivo não encontrado.' }, { status: 404 });
+  if (!podeEditarDentro(check, doc.pastaId)) {
+    const n = negado();
+    return NextResponse.json({ erro: n.erro }, { status: n.codigo });
+  }
 
   await prisma.documento.delete({ where: { id } });
   await apagarSeSemUso([doc.chave]);

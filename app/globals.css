@@ -3645,3 +3645,52 @@ tr.arq-alvo > td { box-shadow: none; }
   margin-left: 6px; padding: 0 5px; border-radius: 999px;
   font-size: 11px; font-weight: 700; background: var(--marca-clara); color: var(--marca);
 }
+
+/* ── Documentos: permissões ───────────────────────────────────────────── */
+.perm { display: flex; flex-direction: column; gap: 14px; }
+.perm-topo {
+  display: flex; justify-content: space-between; gap: 20px; flex-wrap: wrap;
+  background: var(--superficie); border: 1px solid var(--borda); border-radius: 14px; padding: 18px 20px;
+}
+.perm-titulo { font-size: 16px; font-weight: 700; color: var(--tinta); }
+.perm-sub { font-size: 13px; color: var(--tinta-suave); margin: 6px 0 0; max-width: 640px; line-height: 1.5; }
+.perm-numeros { display: flex; gap: 16px; align-items: center; font-size: 13px; color: var(--tinta-suave); flex-wrap: wrap; }
+.perm-numeros strong { color: var(--tinta); font-size: 15px; }
+.perm-filtros { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+.perm-filtros .arq-busca-lateral { width: 260px; }
+.perm-filtro-check, .perm-gestor {
+  display: inline-flex; align-items: center; gap: 7px; font-size: 13px; color: var(--tinta-media); cursor: pointer;
+}
+.perm-lista { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.perm-pessoa {
+  background: var(--superficie); border: 1px solid var(--borda); border-radius: 14px; padding: 14px 16px;
+  display: flex; flex-direction: column; gap: 10px; align-items: flex-start;
+}
+.perm-pessoa-topo { display: flex; align-items: center; gap: 10px; width: 100%; flex-wrap: wrap; }
+.perm-pessoa-nome { flex: 1; min-width: 160px; font-size: 14px; font-weight: 600; color: var(--tinta); }
+.perm-pessoa-equipe { font-size: 12px; font-weight: 400; color: var(--tinta-suave); }
+.perm-selo {
+  font-size: 11.5px; font-weight: 600; color: var(--tinta-media);
+  background: #f1f5f9; border-radius: 999px; padding: 2px 9px;
+}
+.perm-tudo, .perm-nada { font-size: 13px; color: var(--tinta-suave); margin: 0; }
+.perm-acessos { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; width: 100%; }
+.perm-acesso {
+  display: flex; align-items: center; gap: 10px; border: 1px solid var(--borda);
+  border-radius: 10px; padding: 7px 8px 7px 10px;
+}
+.perm-acesso-nome { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; color: var(--tinta); }
+.perm-acesso-caminho {
+  font-size: 11.5px; font-weight: 400; color: var(--tinta-suave);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.perm-nivel { width: auto; padding: 5px 8px; font-size: 12.5px; }
+.perm-nivel-fixo { font-size: 12.5px; color: var(--tinta-suave); }
+
+/* Painel: quem acessa a pasta e nota da pasta liberada. */
+.arq-quem { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--borda); }
+.arq-quem-lista { list-style: none; margin: 0; padding: 0; display: grid; gap: 9px; }
+.arq-quem-lista li { display: flex; align-items: center; gap: 9px; }
+.arq-quem-nome { font-size: 12.5px; color: var(--tinta); font-weight: 600; min-width: 0; }
+.arq-quem-detalhe { font-size: 11.5px; color: var(--tinta-suave); font-weight: 400; }
+.arq-painel-nota { font-size: 12px; color: var(--tinta-suave); margin: 4px 0 0; line-height: 1.5; }

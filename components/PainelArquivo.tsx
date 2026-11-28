@@ -1,7 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ArquivoIcone } from '@/components/ArquivoIcone';
+import { Avatar } from '@/components/Avatar';
 import {
   IconeAbrirFora, IconeBaixar, IconeCopiar, IconeEquipe, IconeLapis, IconeLixeira, IconeMais,
   IconeMover, IconePasta, IconeX,
@@ -24,7 +25,21 @@ const ROTULO_TIPO: Record<string, string> = {
   outro: 'Arquivo',
 };
 
-/** Ações que só existem para quem tem a área inteira. Ausentes = só leitura. */
+/**
+ * O que a pessoa pode fazer com o item selecionado. Gestores podem tudo;
+ * colaboradores, só dentro das pastas liberadas com "editar" — e a pasta
+ * liberada em si não pode ser alterada.
+ */
+export type Permite = {
+  /** Renomear, mover, duplicar, excluir (e, em pasta, cor e emoji). */
+  alterar: boolean;
+  /** Criar subpasta dentro (só pasta). */
+  criarDentro: boolean;
+  /** Compartilhar e ver quem acessa: só gestores. */
+  gerir: boolean;
+};
+
+/** Ações de edição. Ausentes = só leitura. */
 export type AcoesDeEdicao = {
   aoNovaSubpasta: (paiId: string) => void;
   aoRenomearPasta: (p: PastaUI) => void;
@@ -45,7 +60,8 @@ export function PainelArquivo({
   totais,
   aoFechar,
   aoAbrirPasta,
-  edicao,
+  edicao: acoes,
+  permite,
 }: {
   selecao: Selecao;
   /** Pastas acima do item, da raiz visível até a que o contém. */
@@ -54,7 +70,10 @@ export function PainelArquivo({
   aoFechar: () => void;
   aoAbrirPasta: (id: string) => void;
   edicao: AcoesDeEdicao | null;
+  permite: Permite;
 }) {
+  // Sem nenhuma permissão, o painel é só de leitura.
+  const edicao = acoes && (permite.alterar || permite.criarDentro || permite.gerir) ? acoes : null;
   const ehPasta = selecao.tipo === 'pasta';
   const nome = ehPasta ? selecao.pasta.nome : selecao.documento.nome;
   const tipo = ehPasta ? 'pasta' : tipoVisual(selecao.documento.nome, selecao.documento.tipo);
@@ -129,14 +148,16 @@ export function PainelArquivo({
           </dl>
         )}
 
-        {edicao && compartilhadoCom > 0 && (
+        {permite.gerir && compartilhadoCom > 0 && (
           <p className="arq-compartilhado-aviso">
             <IconeEquipe size={15} /> Compartilhado com {compartilhadoCom}{' '}
             {compartilhadoCom === 1 ? 'pessoa' : 'pessoas'}
           </p>
         )}
 
-        {edicao && selecao.tipo === 'pasta' && (
+        {permite.gerir && selecao.tipo === 'pasta' && <QuemAcessa pastaId={selecao.pasta.id} />}
+
+        {edicao && permite.alterar && selecao.tipo === 'pasta' && (
           <Aparencia
             key={selecao.pasta.id}
             pasta={selecao.pasta}
@@ -155,46 +176,57 @@ export function PainelArquivo({
               <IconePasta size={16} /> Abrir pasta
             </button>
             {edicao && (
-              <>
-                <div className="arq-acoes-grade">
+              <div className="arq-acoes-grade">
+                {permite.criarDentro && (
                   <button
                     className="btn btn-secundario btn-pequeno"
                     onClick={() => edicao.aoNovaSubpasta(selecao.pasta.id)}
                   >
                     <IconeMais size={15} /> Subpasta
                   </button>
+                )}
+                {permite.gerir && (
                   <button
                     className="btn btn-secundario btn-pequeno"
                     onClick={() => edicao.aoCompartilhar(selecao)}
                   >
                     <IconeEquipe size={15} /> Compartilhar
                   </button>
-                  <button
-                    className="btn btn-secundario btn-pequeno"
-                    onClick={() => edicao.aoDuplicarPasta(selecao.pasta)}
-                  >
-                    <IconeCopiar size={15} /> Duplicar
-                  </button>
-                  <button
-                    className="btn btn-secundario btn-pequeno"
-                    onClick={() => edicao.aoRenomearPasta(selecao.pasta)}
-                  >
-                    <IconeLapis size={15} /> Renomear
-                  </button>
-                  <button
-                    className="btn btn-secundario btn-pequeno"
-                    onClick={() => edicao.aoMover(selecao)}
-                  >
-                    <IconeMover size={15} /> Mover
-                  </button>
-                  <button
-                    className="btn btn-perigo btn-pequeno"
-                    onClick={() => edicao.aoExcluirPasta(selecao.pasta)}
-                  >
-                    <IconeLixeira size={15} /> Excluir
-                  </button>
-                </div>
-              </>
+                )}
+                {permite.alterar && (
+                  <>
+                    <button
+                      className="btn btn-secundario btn-pequeno"
+                      onClick={() => edicao.aoDuplicarPasta(selecao.pasta)}
+                    >
+                      <IconeCopiar size={15} /> Duplicar
+                    </button>
+                    <button
+                      className="btn btn-secundario btn-pequeno"
+                      onClick={() => edicao.aoRenomearPasta(selecao.pasta)}
+                    >
+                      <IconeLapis size={15} /> Renomear
+                    </button>
+                    <button
+                      className="btn btn-secundario btn-pequeno"
+                      onClick={() => edicao.aoMover(selecao)}
+                    >
+                      <IconeMover size={15} /> Mover
+                    </button>
+                    <button
+                      className="btn btn-perigo btn-pequeno"
+                      onClick={() => edicao.aoExcluirPasta(selecao.pasta)}
+                    >
+                      <IconeLixeira size={15} /> Excluir
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+            {!permite.alterar && selecao.pasta.raiz && (
+              <p className="arq-painel-nota">
+                Esta é uma pasta liberada para você: dá para mexer no que está dentro, mas não nela.
+              </p>
             )}
           </>
         ) : (
@@ -214,40 +246,44 @@ export function PainelArquivo({
               <IconeBaixar size={16} /> Baixar
             </a>
             {edicao && (
-              <>
-                <div className="arq-acoes-grade">
+              <div className="arq-acoes-grade">
+                {permite.gerir && (
                   <button
                     className="btn btn-secundario btn-pequeno"
                     onClick={() => edicao.aoCompartilhar(selecao)}
                   >
                     <IconeEquipe size={15} /> Compartilhar
                   </button>
-                  <button
-                    className="btn btn-secundario btn-pequeno"
-                    onClick={() => edicao.aoDuplicarDocumento(selecao.documento)}
-                  >
-                    <IconeCopiar size={15} /> Duplicar
-                  </button>
-                  <button
-                    className="btn btn-secundario btn-pequeno"
-                    onClick={() => edicao.aoRenomearDocumento(selecao.documento)}
-                  >
-                    <IconeLapis size={15} /> Renomear
-                  </button>
-                  <button
-                    className="btn btn-secundario btn-pequeno"
-                    onClick={() => edicao.aoMover(selecao)}
-                  >
-                    <IconeMover size={15} /> Mover
-                  </button>
-                  <button
-                    className="btn btn-perigo btn-pequeno arq-acao-larga"
-                    onClick={() => edicao.aoExcluirDocumento(selecao.documento)}
-                  >
-                    <IconeLixeira size={15} /> Excluir
-                  </button>
-                </div>
-              </>
+                )}
+                {permite.alterar && (
+                  <>
+                    <button
+                      className="btn btn-secundario btn-pequeno"
+                      onClick={() => edicao.aoDuplicarDocumento(selecao.documento)}
+                    >
+                      <IconeCopiar size={15} /> Duplicar
+                    </button>
+                    <button
+                      className="btn btn-secundario btn-pequeno"
+                      onClick={() => edicao.aoRenomearDocumento(selecao.documento)}
+                    >
+                      <IconeLapis size={15} /> Renomear
+                    </button>
+                    <button
+                      className="btn btn-secundario btn-pequeno"
+                      onClick={() => edicao.aoMover(selecao)}
+                    >
+                      <IconeMover size={15} /> Mover
+                    </button>
+                    <button
+                      className={`btn btn-perigo btn-pequeno${permite.gerir ? ' arq-acao-larga' : ''}`}
+                      onClick={() => edicao.aoExcluirDocumento(selecao.documento)}
+                    >
+                      <IconeLixeira size={15} /> Excluir
+                    </button>
+                  </>
+                )}
+              </div>
             )}
           </>
         )}
@@ -338,6 +374,80 @@ function Aparencia({
           </form>
           {erroProprio && <div className="arq-emoji-erro">{erroProprio}</div>}
         </div>
+      )}
+    </div>
+  );
+}
+
+/* ══ Quem acessa (só gestores) ═══════════════════════════════════════════ */
+
+type QuemAcessaResposta = {
+  gestores: { id: string; nome: string; avatar: string | null; contaDeTeste: boolean }[];
+  acessos: {
+    id: string;
+    usuario: { id: string; nome: string; avatar: string | null };
+    nivel: 'ver' | 'editar';
+    herdadoDe: { id: string; nome: string } | null;
+  }[];
+};
+
+/**
+ * Quem enxerga a pasta: os gestores (veem tudo) e quem tem liberação nela
+ * ou numa pasta acima. É o lado "por pasta" da tela de Permissões.
+ */
+function QuemAcessa({ pastaId }: { pastaId: string }) {
+  const [dados, setDados] = useState<QuemAcessaResposta | null>(null);
+  const [erro, setErro] = useState(false);
+
+  useEffect(() => {
+    let vivo = true;
+    setDados(null);
+    setErro(false);
+    (async () => {
+      const res = await fetch(`/api/documentos/permissoes?pastaId=${encodeURIComponent(pastaId)}`);
+      const corpo = await res.json().catch(() => null);
+      if (!vivo) return;
+      if (!res.ok || !corpo) { setErro(true); return; }
+      setDados(corpo);
+    })();
+    return () => { vivo = false; };
+  }, [pastaId]);
+
+  const gestores = dados?.gestores.filter((g) => !g.contaDeTeste) ?? [];
+
+  return (
+    <div className="arq-quem">
+      <div className="arq-aparencia-titulo">Quem acessa esta pasta</div>
+      {erro ? (
+        <p className="arq-painel-vazio">Não foi possível carregar.</p>
+      ) : !dados ? (
+        <p className="arq-painel-vazio">Carregando…</p>
+      ) : (
+        <ul className="arq-quem-lista">
+          {dados.acessos.map((a) => (
+            <li key={a.id}>
+              <Avatar nome={a.usuario.nome} avatar={a.usuario.avatar} tamanho="sm" />
+              <div className="arq-quem-nome">
+                <div>{a.usuario.nome}</div>
+                <div className="arq-quem-detalhe">
+                  {a.nivel === 'editar' ? 'Ver e editar' : 'Só ver'}
+                  {a.herdadoDe ? ` · liberada em "${a.herdadoDe.nome}"` : ''}
+                </div>
+              </div>
+            </li>
+          ))}
+          {gestores.length > 0 && (
+            <li className="arq-quem-gestores">
+              <div className="arq-quem-nome">
+                <div>Gestores</div>
+                <div className="arq-quem-detalhe">{gestores.map((g) => g.nome).join(', ')} · todas as pastas</div>
+              </div>
+            </li>
+          )}
+          {dados.acessos.length === 0 && (
+            <li className="arq-quem-detalhe">Só os gestores. Libere na aba Permissões.</li>
+          )}
+        </ul>
       )}
     </div>
   );

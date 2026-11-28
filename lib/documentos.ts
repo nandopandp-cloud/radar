@@ -66,6 +66,13 @@ export type PastaUI = {
   emoji: string | null;
   /** Com quantas pessoas a pasta foi compartilhada (só no modo completo). */
   compartilhadaCom: number;
+  /** A pessoa pode criar e enviar coisas dentro desta pasta. */
+  editavel: boolean;
+  /**
+   * Pasta liberada diretamente para a pessoa (modo compartilhado): ela mexe
+   * no conteúdo, mas não renomeia, move nem exclui a pasta em si.
+   */
+  raiz: boolean;
   /** Arquivos direto nesta pasta (sem contar subpastas). */
   arquivos: number;
   atualizadoEm: string;
@@ -91,6 +98,33 @@ export type DocumentoUI = {
 export type CompartilhadoComigo =
   | { tipo: 'pasta'; pasta: PastaUI; por: string; em: string }
   | { tipo: 'documento'; documento: DocumentoUI; por: string; em: string };
+
+/** Uma liberação na tela de Permissões. */
+export type AcessoUI = {
+  id: string;
+  tipo: 'pasta' | 'documento';
+  alvoId: string;
+  nome: string;
+  /** "GRUPO MSA › CONTABILIDADE › …" até o item, para saber de qual se trata. */
+  caminho: string;
+  nivel: NivelAcesso;
+  criadoPorNome: string;
+  criadoEm: string;
+};
+
+export type NivelAcesso = 'ver' | 'editar';
+
+/** Uma pessoa na tela de Permissões, com o que ela pode acessar. */
+export type PessoaPermissoes = {
+  id: string;
+  nome: string;
+  avatar: string | null;
+  equipe: string | null;
+  gestor: boolean;
+  /** Conta de teste (recursos experimentais): vê tudo sem ser gestora. */
+  contaDeTeste: boolean;
+  acessos: AcessoUI[];
+};
 
 /** Pessoa na janela de compartilhar. */
 export type PessoaCompartilhavel = {

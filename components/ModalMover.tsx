@@ -26,6 +26,7 @@ export function ModalMover({
   caminhoDe,
   aoFechar,
   aoMover,
+  escolher,
 }: {
   nome: string;
   ehPasta: boolean;
@@ -38,6 +39,11 @@ export function ModalMover({
   caminhoDe: (id: string | null) => PastaUI[];
   aoFechar: () => void;
   aoMover: (destinoId: string | null) => Promise<void>;
+  /**
+   * Usa a janela só para escolher uma pasta (ex.: liberar acesso), em vez de
+   * mover algo: troca os textos e não há "onde o item está hoje".
+   */
+  escolher?: { titulo: string; descricao: string; botao: string };
 }) {
   const [aqui, setAqui] = useState<string | null>(origemId);
   const [busca, setBusca] = useState('');
@@ -64,7 +70,7 @@ export function ModalMover({
 
   const caminho = caminhoDe(aqui);
   const itens = resultados ?? filhasDe(aqui);
-  const naOrigem = aqui === origemId;
+  const naOrigem = !escolher && aqui === origemId;
   const destinoInvalido = (aqui !== null && bloqueadas.has(aqui)) || (!ehPasta && aqui === null);
   const podeMover = !movendo && !naOrigem && !destinoInvalido;
 
@@ -72,8 +78,8 @@ export function ModalMover({
     ? `${ehPasta ? 'A pasta' : 'O arquivo'} já está aqui.`
     : destinoInvalido
       ? aqui === null
-        ? 'Arquivos precisam ficar dentro de uma pasta.'
-        : 'Não dá para mover uma pasta para dentro dela mesma.'
+        ? escolher ? 'Abra a pasta que você quer escolher.' : 'Arquivos precisam ficar dentro de uma pasta.'
+        : escolher ? 'Esta pasta não pode ser escolhida.' : 'Não dá para mover uma pasta para dentro dela mesma.'
       : null;
 
   async function mover() {
@@ -88,11 +94,20 @@ export function ModalMover({
   return (
     <>
       <div className="veu" onClick={aoFechar} />
-      <div className="drive-modal" role="dialog" aria-modal="true" aria-label={`Mover ${nome}`}>
+      <div
+        className="drive-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label={escolher ? escolher.titulo : `Mover ${nome}`}
+      >
         <div className="drive-topo">
           <div>
-            <div className="modal-titulo">Mover {ehPasta ? 'pasta' : 'arquivo'}</div>
-            <div className="modal-sub">“{nome}”. Abra a pasta de destino e clique em “Mover para cá”.</div>
+            <div className="modal-titulo">{escolher ? escolher.titulo : `Mover ${ehPasta ? 'pasta' : 'arquivo'}`}</div>
+            <div className="modal-sub">
+              {escolher
+                ? escolher.descricao
+                : `“${nome}”. Abra a pasta de destino e clique em “Mover para cá”.`}
+            </div>
           </div>
           <button className="btn-icone" onClick={aoFechar} aria-label="Fechar">
             <IconeX size={18} />
@@ -139,7 +154,9 @@ export function ModalMover({
           {itens.length === 0 ? (
             <div className="vazio">
               <p className="vazio-texto">
-                {resultados ? 'Nenhuma pasta com esse nome.' : 'Sem subpastas aqui. Você pode mover para esta pasta.'}
+                {resultados
+                  ? 'Nenhuma pasta com esse nome.'
+                  : escolher ? 'Sem subpastas aqui.' : 'Sem subpastas aqui. Você pode mover para esta pasta.'}
               </p>
             </div>
           ) : (
@@ -153,7 +170,9 @@ export function ModalMover({
                       className="drive-item"
                       onClick={() => { setAqui(p.id); setBusca(''); }}
                       disabled={bloqueada}
-                      title={bloqueada ? 'É a pasta que você está movendo (ou está dentro dela)' : undefined}
+                      title={bloqueada
+                        ? escolher ? 'Esta pasta já está liberada' : 'É a pasta que você está movendo (ou está dentro dela)'
+                        : undefined}
                     >
                       <ArquivoIcone tipo="pasta" size={15} corPasta={p.cor} emoji={p.emoji} />
                       <span className="drive-item-nome">
@@ -161,7 +180,7 @@ export function ModalMover({
                         {onde && <span className="arq-mover-onde">{onde || 'Primeiro nível'}</span>}
                       </span>
                       {bloqueada
-                        ? <span className="drive-item-meta">Sendo movida</span>
+                        ? <span className="drive-item-meta">{escolher ? 'Já liberada' : 'Sendo movida'}</span>
                         : <IconeDireita size={15} className="drive-item-seta" />}
                     </button>
                   </li>
@@ -173,12 +192,12 @@ export function ModalMover({
 
         <div className="drive-rodape">
           <span className="texto-suave arq-mover-motivo">
-            {motivo ?? `Destino: ${caminho.at(-1)?.nome ?? 'Documentos (primeiro nível)'}`}
+            {motivo ?? `${escolher ? 'Pasta' : 'Destino'}: ${caminho.at(-1)?.nome ?? 'Documentos (primeiro nível)'}`}
           </span>
           <div className="linha">
             <button className="btn btn-secundario" onClick={aoFechar}>Cancelar</button>
             <button className="btn btn-primario" onClick={mover} disabled={!podeMover}>
-              {movendo ? 'Movendo…' : 'Mover para cá'}
+              {movendo ? 'Aguarde…' : escolher ? escolher.botao : 'Mover para cá'}
             </button>
           </div>
         </div>

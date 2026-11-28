@@ -2,7 +2,8 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { CORES_PASTA, validarEmoji, validarNomePasta } from '@/lib/documentos';
 import {
-  acessoCompleto, apagarSeSemUso, idsDaSubarvore, nomeOcupado,
+  acessoADocumentos, apagarSeSemUso, idsDaSubarvore, negado, nomeOcupado, podeAlterarPasta,
+  podeEditarDentro,
 } from '@/lib/documentos-servidor';
 
 export const dynamic = 'force-dynamic';
@@ -16,8 +17,12 @@ type Ctx = { params: Promise<{ id: string }> };
  */
 export async function PATCH(req: Request, { params }: Ctx) {
   const { id } = await params;
-  const check = await acessoCompleto();
+  const check = await acessoADocumentos();
   if ('erro' in check) return NextResponse.json({ erro: check.erro }, { status: check.codigo });
+  if (!podeAlterarPasta(check, id)) {
+    const n = negado();
+    return NextResponse.json({ erro: n.erro }, { status: n.codigo });
+  }
 
   const pasta = await prisma.pasta.findUnique({ where: { id }, select: { nome: true, paiId: true } });
   if (!pasta) return NextResponse.json({ erro: 'Pasta não encontrada.' }, { status: 404 });
@@ -36,6 +41,9 @@ export async function PATCH(req: Request, { params }: Ctx) {
   }
   if ('paiId' in corpo) {
     const destino = typeof corpo.paiId === 'string' && corpo.paiId ? corpo.paiId : null;
+    if (!podeEditarDentro(check, destino)) {
+      return NextResponse.json({ erro: 'Você não pode mover para essa pasta.' }, { status: 403 });
+    }
     if (destino) {
       if (!(await prisma.pasta.findUnique({ where: { id: destino }, select: { id: true } }))) {
         return NextResponse.json({ erro: 'A pasta de destino não existe mais.' }, { status: 404 });
@@ -85,8 +93,12 @@ export async function PATCH(req: Request, { params }: Ctx) {
  */
 export async function DELETE(_req: Request, { params }: Ctx) {
   const { id } = await params;
-  const check = await acessoCompleto();
+  const check = await acessoADocumentos();
   if ('erro' in check) return NextResponse.json({ erro: check.erro }, { status: check.codigo });
+  if (!podeAlterarPasta(check, id)) {
+    const n = negado();
+    return NextResponse.json({ erro: n.erro }, { status: n.codigo });
+  }
 
   const existe = await prisma.pasta.findUnique({ where: { id }, select: { id: true } });
   if (!existe) return NextResponse.json({ erro: 'Pasta não encontrada.' }, { status: 404 });

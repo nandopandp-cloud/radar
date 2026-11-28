@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import {
   MAXIMO_POR_ENVIO, TAMANHO_MAXIMO_DOCUMENTO, TAMANHO_MAXIMO_DOCUMENTO_TEXTO,
 } from '@/lib/documentos';
-import { acessoCompleto, novaChaveDocumento } from '@/lib/documentos-servidor';
+import { acessoADocumentos, novaChaveDocumento } from '@/lib/documentos-servidor';
 import { linkDeEnvio } from '@/lib/r2';
 
 export const dynamic = 'force-dynamic';
@@ -12,8 +12,13 @@ export const dynamic = 'force-dynamic';
  * pela Vercel. Depois do envio, POST /api/documentos registra cada um na pasta.
  */
 export async function POST(req: Request) {
-  const check = await acessoCompleto();
+  const check = await acessoADocumentos();
   if ('erro' in check) return NextResponse.json({ erro: check.erro }, { status: check.codigo });
+  // A pasta de destino é conferida no registro (POST /api/documentos); aqui
+  // basta poder editar alguma.
+  if (check.escopo && check.escopo.editaveis.size === 0) {
+    return NextResponse.json({ erro: 'Você só tem acesso de leitura.' }, { status: 403 });
+  }
 
   const corpo = await req.json().catch(() => null);
   const arquivos: unknown = corpo?.arquivos;
