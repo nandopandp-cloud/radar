@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { dispararAlertas } from '@/lib/disparo';
 import { gerarRecorrentes } from '@/lib/gerar-recorrentes';
 import { limparOrfaos } from '@/lib/anexos-servidor';
+import { limparOrfaosDocumentos } from '@/lib/documentos-servidor';
 
 export const dynamic = 'force-dynamic';
 // A apuração percorre todos os analistas e envia um e-mail por pessoa;
@@ -76,5 +77,13 @@ export async function GET(req: Request) {
   });
   if (anexosOrfaos > 0) console.log(`[cron] ${anexosOrfaos} arquivo(s) órfão(s) removido(s) do R2`);
 
-  return NextResponse.json({ ...resultado, recorrentes, anexosOrfaos });
+  const documentosOrfaos = await limparOrfaosDocumentos().catch((e) => {
+    console.error('[cron] limpeza de documentos no R2 falhou:', e);
+    return 0;
+  });
+  if (documentosOrfaos > 0) {
+    console.log(`[cron] ${documentosOrfaos} documento(s) órfão(s) removido(s) do R2`);
+  }
+
+  return NextResponse.json({ ...resultado, recorrentes, anexosOrfaos, documentosOrfaos });
 }

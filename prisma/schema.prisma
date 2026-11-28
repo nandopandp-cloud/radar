@@ -43,6 +43,7 @@ model Usuario {
   colaboracoes Colaborador[]
   linksGerados      LinkAcesso[] @relation("AdminDoLink")
   linksRecebidos    LinkAcesso[] @relation("AlvoDoLink")
+  documentos        Documento[]
 
   @@index([ativo])
 }
@@ -418,4 +419,55 @@ model Colaborador {
 
   @@id([demandaId, usuarioId])
   @@index([usuarioId])
+}
+
+/// Pasta da área de documentos. A hierarquia vive só aqui (paiId): no R2 o
+/// arquivo fica numa chave sem caminho, então renomear ou mover uma pasta é
+/// uma linha no banco, não uma cópia de objetos.
+///
+/// Por enquanto qualquer conta com a área liberada cria, renomeia e exclui
+/// pastas — o permissionamento por pasta é uma fase seguinte.
+model Pasta {
+  id     String  @id @default(cuid())
+  nome   String
+  /// Nulo nas pastas de primeiro nível.
+  paiId  String?
+  pai    Pasta?  @relation("Subpastas", fields: [paiId], references: [id], onDelete: Cascade)
+  filhas Pasta[] @relation("Subpastas")
+
+  documentos Documento[]
+
+  criadoPorNome String?
+  criadoEm      DateTime @default(now())
+  atualizadoEm  DateTime @updatedAt
+
+  @@index([paiId])
+}
+
+/// Arquivo guardado na área de documentos. O conteúdo está no R2 em `chave`
+/// (prefixo documentos/), separado dos anexos de demandas.
+model Documento {
+  id      String @id @default(cuid())
+  pastaId String
+  pasta   Pasta  @relation(fields: [pastaId], references: [id], onDelete: Cascade)
+
+  nome    String
+  /// Tipo MIME; decide o ícone e se o arquivo pode abrir no navegador.
+  tipo    String
+  tamanho Int
+  chave   String @unique
+
+  /// 'upload' (enviado pelo Radar) ou 'drive' (veio da migração do Google Drive).
+  origem  String @default("upload")
+
+  autorId   String?
+  autor     Usuario? @relation(fields: [autorId], references: [id], onDelete: SetNull)
+  autorNome String
+
+  /// Data de modificação original — no Drive, a do arquivo lá; no upload, a do envio.
+  modificadoEm DateTime @default(now())
+  criadoEm     DateTime @default(now())
+
+  @@index([pastaId, nome])
+  @@index([criadoEm])
 }

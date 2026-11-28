@@ -2712,6 +2712,18 @@ button.resumo-linha:hover { border-color: var(--borda-forte); transform: transla
 .arq-no-rotulo:hover { background: #f8fafc; color: var(--tinta); }
 .arq-no-inerte { cursor: default; opacity: .65; }
 .arq-no-inerte:hover { background: none; }
+.arq-no-texto { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Área de documentos: arrastar arquivos para a lista e links para pastas. */
+.arq-lista-area.arq-soltar {
+  outline: 2px dashed var(--marca); outline-offset: -6px;
+  background: var(--marca-clara);
+}
+.arq-link-pasta {
+  background: none; border: none; padding: 0; font: inherit; color: var(--marca);
+  cursor: pointer; text-align: left;
+}
+.arq-link-pasta:hover { text-decoration: underline; }
 
 .arq-armazenamento { margin-top: auto; padding: 14px 12px 10px; }
 .arq-armazenamento-topo {

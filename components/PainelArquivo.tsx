@@ -1,72 +1,77 @@
 'use client';
 
-import { useState } from 'react';
 import { ArquivoIcone } from '@/components/ArquivoIcone';
 import {
-  IconeAbrirFora, IconeCopiar, IconeLixeira, IconeLink, IconeMarcador, IconeMover,
-  IconeX,
+  IconeAbrirFora, IconeBaixar, IconeLapis, IconeLixeira, IconeMais, IconePasta, IconeX,
 } from '@/components/icones';
 import {
-  caminhoDe, contarArquivos, dataPorExtenso, tamanhoLegivel, type ArquivoDrive,
-} from '@/lib/drive-demo';
-import type { Notificar } from '@/lib/tipos';
+  dataDocumento, tamanhoDocumento, tipoVisual, type DocumentoUI, type PastaUI,
+} from '@/lib/documentos';
+
+export type Selecao =
+  | { tipo: 'pasta'; pasta: PastaUI }
+  | { tipo: 'documento'; documento: DocumentoUI };
 
 const ROTULO_TIPO: Record<string, string> = {
-  pasta: 'Pasta no Google Drive',
-  planilha: 'Planilha do Google',
-  documento: 'Documento do Google',
-  apresentacao: 'Apresentação do Google',
-  pdf: 'Documento PDF',
+  planilha: 'Planilha',
+  documento: 'Documento',
+  apresentacao: 'Apresentação',
+  pdf: 'PDF',
   imagem: 'Imagem',
   outro: 'Arquivo',
 };
 
-/** Avatares empilhados de quem tem acesso, como no Drive. */
-function Compartilhado({ quantos }: { quantos: number }) {
-  const mostrados = Math.min(quantos, 3);
-  return (
-    <span className="arq-compartilhado">
-      {Array.from({ length: mostrados }, (_, i) => (
-        <span key={i} className={`arq-avatar arq-avatar-${i}`} aria-hidden="true" />
-      ))}
-      {quantos > mostrados && <span className="arq-avatar-mais">+{quantos - mostrados}</span>}
-    </span>
-  );
-}
-
-/**
- * Painel lateral com os detalhes do que está selecionado.
- *
- * As ações são de demonstração: enquanto o Drive não está conectado de
- * verdade, copiar/mover/duplicar avisam o que fariam em vez de fingir que
- * fizeram — um estado falso de sucesso atrapalharia a avaliação da tela.
- */
+/** Detalhes e ações do que está selecionado na área de documentos. */
 export function PainelArquivo({
-  arquivo,
+  selecao,
+  caminho,
+  totais,
   aoFechar,
-  notificar,
+  aoAbrirPasta,
+  aoNovaSubpasta,
+  aoRenomearPasta,
+  aoExcluirPasta,
+  aoRenomearDocumento,
+  aoExcluirDocumento,
 }: {
-  arquivo: ArquivoDrive;
+  selecao: Selecao;
+  /** Pastas acima do item, da raiz até a que o contém. */
+  caminho: PastaUI[];
+  totais: { subpastas: number; arquivos: number } | null;
   aoFechar: () => void;
-  notificar: Notificar;
+  aoAbrirPasta: (id: string) => void;
+  aoNovaSubpasta: (paiId: string) => void;
+  aoRenomearPasta: (p: PastaUI) => void;
+  aoExcluirPasta: (p: PastaUI) => void;
+  aoRenomearDocumento: (d: DocumentoUI) => void;
+  aoExcluirDocumento: (d: DocumentoUI) => void;
 }) {
-  const [guia, setGuia] = useState<'detalhes' | 'historico' | 'demandas'>('detalhes');
-  const ehPasta = arquivo.tipo === 'pasta';
-  const caminho = caminhoDe(arquivo.id).slice(0, -1);
+  const ehPasta = selecao.tipo === 'pasta';
+  const nome = ehPasta ? selecao.pasta.nome : selecao.documento.nome;
+  const tipo = ehPasta ? 'pasta' : tipoVisual(selecao.documento.nome, selecao.documento.tipo);
 
-  function aindaNao(acao: string) {
-    notificar(`${acao} estará disponível quando o Google Drive for conectado.`, 'info');
-  }
+  const localizacao = (
+    <dd>
+      Documentos
+      {caminho.map((p) => (
+        <span key={p.id}>
+          {' › '}
+          <button className="arq-link-pasta" onClick={() => aoAbrirPasta(p.id)}>{p.nome}</button>
+        </span>
+      ))}
+    </dd>
+  );
 
   return (
     <aside className="arq-painel">
       <div className="arq-painel-topo">
-        <ArquivoIcone tipo={arquivo.tipo} size={ehPasta ? 22 : 20} />
+        <ArquivoIcone tipo={tipo} size={ehPasta ? 22 : 20} />
         <div className="arq-painel-nome">
-          <div className="arq-painel-titulo" title={arquivo.nome}>{arquivo.nome}</div>
+          <div className="arq-painel-titulo" title={nome}>{nome}</div>
           <div className="arq-painel-sub">
-            {ROTULO_TIPO[arquivo.tipo]}
-            {arquivo.tamanho !== null && ` · ${tamanhoLegivel(arquivo.tamanho)}`}
+            {ehPasta
+              ? 'Pasta'
+              : `${ROTULO_TIPO[tipo] ?? 'Arquivo'} · ${tamanhoDocumento(selecao.documento.tamanho)}`}
           </div>
         </div>
         <button className="btn-icone" onClick={aoFechar} aria-label="Fechar detalhes">
@@ -74,147 +79,103 @@ export function PainelArquivo({
         </button>
       </div>
 
-      <div className="arq-painel-guias" role="tablist">
-        <button
-          role="tab" aria-selected={guia === 'detalhes'}
-          className={`arq-guia${guia === 'detalhes' ? ' ativa' : ''}`}
-          onClick={() => setGuia('detalhes')}
-        >
-          Detalhes
-        </button>
-        <button
-          role="tab" aria-selected={guia === 'historico'}
-          className={`arq-guia${guia === 'historico' ? ' ativa' : ''}`}
-          onClick={() => setGuia('historico')}
-        >
-          {ehPasta ? 'Conteúdo' : 'Histórico'}
-        </button>
-        {!ehPasta && arquivo.demanda && (
-          <button
-            role="tab" aria-selected={guia === 'demandas'}
-            className={`arq-guia${guia === 'demandas' ? ' ativa' : ''}`}
-            onClick={() => setGuia('demandas')}
-          >
-            Demandas (1)
-          </button>
-        )}
-      </div>
-
       <div className="arq-painel-corpo">
-        {guia === 'detalhes' && (
-          <>
-            {!ehPasta && (
-              <div className="arq-previa">
-                <ArquivoIcone tipo={arquivo.tipo} size={30} />
-                <span className="arq-previa-texto">
-                  A pré-visualização aparece com o Drive conectado.
-                </span>
-              </div>
+        {selecao.tipo === 'pasta' ? (
+          <dl className="arq-dados">
+            <dt>Localização</dt>
+            {localizacao}
+            <dt>Conteúdo</dt>
+            <dd>
+              {totais?.subpastas ?? 0} {totais?.subpastas === 1 ? 'subpasta' : 'subpastas'} ·{' '}
+              {totais?.arquivos ?? 0} {totais?.arquivos === 1 ? 'arquivo' : 'arquivos'}
+            </dd>
+            {selecao.pasta.criadoPorNome && (
+              <>
+                <dt>Criada por</dt>
+                <dd>{selecao.pasta.criadoPorNome}</dd>
+              </>
             )}
-
-            <dl className="arq-dados">
-              {ehPasta && (
-                <>
-                  <dt>Tipo</dt>
-                  <dd>{ROTULO_TIPO.pasta}</dd>
-                </>
-              )}
-              <dt>Localização</dt>
-              <dd>
-                Meu Drive
-                {caminho.map((p) => <span key={p.id}> › {p.nome}</span>)}
-              </dd>
-              {arquivo.demanda && !ehPasta && (
-                <>
-                  <dt>Demanda</dt>
-                  <dd><span className="arq-vinculo">{arquivo.demanda}</span></dd>
-                </>
-              )}
-              <dt>Proprietário</dt>
-              <dd>{arquivo.proprietario}</dd>
-              <dt>Última modificação</dt>
-              <dd>{dataPorExtenso(arquivo.modificadoEm)}</dd>
-              <dt>Criado em</dt>
-              <dd>{dataPorExtenso(arquivo.criadoEm)}</dd>
-              {ehPasta && (
-                <>
-                  <dt>Arquivos</dt>
-                  <dd>{contarArquivos(arquivo.id)}</dd>
-                </>
-              )}
-              <dt>Compartilhado com</dt>
-              <dd><Compartilhado quantos={arquivo.compartilhadoCom} /></dd>
-            </dl>
-          </>
-        )}
-
-        {guia === 'historico' && (
-          ehPasta ? (
-            <p className="arq-painel-vazio">
-              {contarArquivos(arquivo.id)} arquivo(s) nesta pasta. Abra a pasta para vê-los.
-            </p>
-          ) : (
-            <ul className="arq-historico">
-              <li>
-                <span className="arq-historico-marca" />
-                <div>
-                  <div className="arq-historico-acao">Última modificação</div>
-                  <div className="arq-historico-quando">
-                    {dataPorExtenso(arquivo.modificadoEm)} · {arquivo.proprietario}
-                  </div>
-                </div>
-              </li>
-              <li>
-                <span className="arq-historico-marca" />
-                <div>
-                  <div className="arq-historico-acao">Arquivo criado</div>
-                  <div className="arq-historico-quando">
-                    {dataPorExtenso(arquivo.criadoEm)} · {arquivo.proprietario}
-                  </div>
-                </div>
-              </li>
-            </ul>
-          )
-        )}
-
-        {guia === 'demandas' && arquivo.demanda && (
-          <ul className="arq-vinculos">
-            <li>
-              <div className="arq-vinculo-titulo">{arquivo.demanda}</div>
-              <div className="arq-vinculo-sub">Anexado em {dataPorExtenso(arquivo.criadoEm)}</div>
-            </li>
-          </ul>
+            <dt>Criada em</dt>
+            <dd>{dataDocumento(selecao.pasta.criadoEm)}</dd>
+          </dl>
+        ) : (
+          <dl className="arq-dados">
+            <dt>Localização</dt>
+            {localizacao}
+            <dt>Enviado por</dt>
+            <dd>
+              {selecao.documento.autorNome}
+              {selecao.documento.origem === 'drive' && ' (migrado do Google Drive)'}
+            </dd>
+            <dt>Última modificação</dt>
+            <dd>{dataDocumento(selecao.documento.modificadoEm)}</dd>
+            <dt>No Radar desde</dt>
+            <dd>{dataDocumento(selecao.documento.criadoEm)}</dd>
+          </dl>
         )}
       </div>
 
       <div className="arq-painel-acoes">
-        <button className="btn btn-primario btn-bloco" onClick={() => aindaNao('Abrir no Drive')}>
-          <IconeAbrirFora size={16} /> Abrir no Google Drive
-        </button>
-        {ehPasta ? (
+        {selecao.tipo === 'pasta' ? (
           <>
-            <button className="btn btn-secundario btn-bloco" onClick={() => aindaNao('O atalho')}>
-              <IconeMarcador size={16} /> Adicionar atalho no Radar
+            <button
+              className="btn btn-primario btn-bloco"
+              onClick={() => aoAbrirPasta(selecao.pasta.id)}
+            >
+              <IconePasta size={16} /> Abrir pasta
             </button>
-            <button className="btn btn-secundario btn-bloco" onClick={() => aindaNao('Copiar link')}>
-              <IconeLink size={16} /> Copiar link
+            <button
+              className="btn btn-secundario btn-bloco"
+              onClick={() => aoNovaSubpasta(selecao.pasta.id)}
+            >
+              <IconeMais size={16} /> Nova subpasta
             </button>
+            <div className="arq-acoes-grade">
+              <button
+                className="btn btn-secundario btn-pequeno"
+                onClick={() => aoRenomearPasta(selecao.pasta)}
+              >
+                <IconeLapis size={15} /> Renomear
+              </button>
+              <button
+                className="btn btn-perigo btn-pequeno"
+                onClick={() => aoExcluirPasta(selecao.pasta)}
+              >
+                <IconeLixeira size={15} /> Excluir
+              </button>
+            </div>
           </>
         ) : (
-          <div className="arq-acoes-grade">
-            <button className="btn btn-secundario btn-pequeno" onClick={() => aindaNao('Copiar')}>
-              <IconeCopiar size={15} /> Copiar
-            </button>
-            <button className="btn btn-secundario btn-pequeno" onClick={() => aindaNao('Mover')}>
-              <IconeMover size={15} /> Mover
-            </button>
-            <button className="btn btn-secundario btn-pequeno" onClick={() => aindaNao('Duplicar')}>
-              <IconeCopiar size={15} /> Duplicar
-            </button>
-            <button className="btn btn-perigo btn-pequeno" onClick={() => aindaNao('Remover')}>
-              <IconeLixeira size={15} /> Remover
-            </button>
-          </div>
+          <>
+            <a
+              className="btn btn-primario btn-bloco"
+              href={`/api/documentos/${selecao.documento.id}`}
+              target="_blank"
+              rel="noopener"
+            >
+              <IconeAbrirFora size={16} /> Abrir
+            </a>
+            <a
+              className="btn btn-secundario btn-bloco"
+              href={`/api/documentos/${selecao.documento.id}?baixar=1`}
+            >
+              <IconeBaixar size={16} /> Baixar
+            </a>
+            <div className="arq-acoes-grade">
+              <button
+                className="btn btn-secundario btn-pequeno"
+                onClick={() => aoRenomearDocumento(selecao.documento)}
+              >
+                <IconeLapis size={15} /> Renomear
+              </button>
+              <button
+                className="btn btn-perigo btn-pequeno"
+                onClick={() => aoExcluirDocumento(selecao.documento)}
+              >
+                <IconeLixeira size={15} /> Excluir
+              </button>
+            </div>
+          </>
         )}
       </div>
     </aside>

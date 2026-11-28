@@ -23,7 +23,7 @@ const ITENS: {
   { id: 'painel', rotulo: 'Dashboard', Icone: IconeGrafico, soAdmin: true },
   { id: 'calendario', rotulo: 'Calendário', Icone: IconeCalendario },
   { id: 'demandas', rotulo: 'Minhas demandas', Icone: IconeLista },
-  { id: 'arquivos', rotulo: 'Meus arquivos', Icone: IconePasta, soExperimental: true },
+  { id: 'arquivos', rotulo: 'Documentos', Icone: IconePasta, soExperimental: true },
   { id: 'alertas', rotulo: 'Alertas', Icone: IconeSino, soAdmin: true },
   { id: 'equipe', rotulo: 'Equipe', Icone: IconeEquipe, soAdmin: true },
 ];
@@ -95,7 +95,7 @@ export function Casca({
           { id: 'calendario', rotulo: 'Calendário', Icone: IconeCalendario },
           { id: 'demandas', rotulo: 'Demandas', Icone: IconeLista },
           ...(sessao.recursosExperimentais
-            ? [{ id: 'arquivos' as Aba, rotulo: 'Arquivos', Icone: IconePasta }]
+            ? [{ id: 'arquivos' as Aba, rotulo: 'Documentos', Icone: IconePasta }]
             : []),
           { id: 'perfil', rotulo: 'Perfil', Icone: IconeUsuario },
         ];

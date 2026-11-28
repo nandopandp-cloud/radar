@@ -1,156 +1,362 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArquivoIcone } from '@/components/ArquivoIcone';
-import { PainelArquivo } from '@/components/PainelArquivo';
+import { PainelArquivo, type Selecao } from '@/components/PainelArquivo';
+import { useDialogo } from '@/components/Dialogo';
 import {
-  IconeBaixo, IconeBusca, IconeDireita, IconeEnviar, IconeFiltro,
-  IconeGrade, IconeLink, IconeLista, IconeMais, IconeMaisTres, IconeMarcador,
-  IconeNuvem, IconeOrdenar, IconePasta, IconeRelogio, IconeEquipe, IconeEstrela,
-  IconeLixeira,
+  IconeBaixo, IconeBusca, IconeDireita, IconeEnviar, IconeGrade, IconeLista, IconeMais,
+  IconeMaisTres, IconePasta, IconeRelogio,
 } from '@/components/icones';
-import { LogoDrive } from '@/components/LogoDrive';
 import {
-  ARMAZENAMENTO, CATALOGO, caminhoDe, conteudoDe, contarArquivos, dataLegivel,
-  documentosDoRadar, pastasDaRaiz, RAIZ, tamanhoLegivel, type ArquivoDrive,
-  type OrigemArquivo, type TipoArquivo,
-} from '@/lib/drive-demo';
+  dataDocumento, MAXIMO_POR_ENVIO, tamanhoDocumento, TAMANHO_MAXIMO_DOCUMENTO,
+  TAMANHO_MAXIMO_DOCUMENTO_TEXTO, tipoVisual, validarNomePasta, type DocumentoUI, type PastaUI,
+} from '@/lib/documentos';
 import type { Notificar, SessaoUI } from '@/lib/tipos';
 
-type AbaArquivos =
-  | 'todos' | 'pastas' | 'radar' | 'compartilhados' | 'recentes' | 'favoritos';
+type Aba = 'pastas' | 'recentes';
 
-const ABAS: { id: AbaArquivos; rotulo: string }[] = [
-  { id: 'todos', rotulo: 'Todos os arquivos' },
-  { id: 'pastas', rotulo: 'Pastas do Drive' },
-  { id: 'radar', rotulo: 'Documentos do Radar' },
-  { id: 'compartilhados', rotulo: 'Compartilhados comigo' },
-  { id: 'recentes', rotulo: 'Recentes' },
-  { id: 'favoritos', rotulo: 'Favoritos' },
-];
-
-const ROTULO_ORIGEM: Record<OrigemArquivo, string> = {
-  drive: 'Drive', upload: 'Upload', radar: 'Radar',
-};
-
-const ROTULO_TIPO_FILTRO: { id: TipoArquivo | 'todos'; rotulo: string }[] = [
-  { id: 'todos', rotulo: 'Todos' },
-  { id: 'planilha', rotulo: 'Planilhas' },
-  { id: 'documento', rotulo: 'Documentos' },
-  { id: 'apresentacao', rotulo: 'Apresentações' },
-  { id: 'pdf', rotulo: 'PDF' },
-  { id: 'imagem', rotulo: 'Imagens' },
-  { id: 'outro', rotulo: 'Outros' },
-];
+/** Quantos arquivos sobem ao R2 em paralelo. */
+const ENVIOS_SIMULTANEOS = 3;
 
 /**
- * "Meus arquivos": o Drive da MSA dentro do Radar.
+ * Área de documentos: as pastas da MSA guardadas no Radar (R2), no lugar do
+ * Google Drive. A árvore vem inteira numa chamada; os arquivos, por pasta.
  *
- * Os dados são fictícios (lib/drive-demo.ts) enquanto a experiência está em
- * avaliação — a tela é a pergunta, não a resposta. Por isso as ações que
- * mexeriam em arquivo de verdade avisam que dependem da conexão com o Google,
- * em vez de simular um sucesso que não existe.
+ * Ainda sem permissionamento: quem tem a área liberada cria, renomeia e
+ * exclui qualquer pasta ou arquivo.
  */
 export function TelaArquivos({
-  sessao,
   notificar,
 }: {
   sessao: SessaoUI;
   notificar: Notificar;
 }) {
-  const [aba, setAba] = useState<AbaArquivos>('todos');
-  const [pastaAtual, setPastaAtual] = useState<string>(RAIZ);
-  const [selecionado, setSelecionado] = useState<ArquivoDrive | null>(null);
+  const { confirmar, pedirTexto } = useDialogo();
+
+  const [pastas, setPastas] = useState<PastaUI[] | null>(null);
+  const [armazenamento, setArmazenamento] = useState({ bytes: 0, arquivos: 0 });
+  const [pastaAtual, setPastaAtual] = useState<string | null>(null);
+  const [documentos, setDocumentos] = useState<DocumentoUI[]>([]);
+  const [carregandoDocs, setCarregandoDocs] = useState(false);
+  const [aba, setAba] = useState<Aba>('pastas');
+  const [selecao, setSelecao] = useState<Selecao | null>(null);
   const [busca, setBusca] = useState('');
+  const [resultados, setResultados] = useState<DocumentoUI[] | null>(null);
   const [emGrade, setEmGrade] = useState(false);
-  const [abertas, setAbertas] = useState<Set<string>>(new Set([RAIZ]));
+  const [abertas, setAbertas] = useState<Set<string>>(new Set());
+  const [envio, setEnvio] = useState<{ feitos: number; total: number } | null>(null);
+  const [arrastando, setArrastando] = useState(false);
+  const entradaArquivo = useRef<HTMLInputElement>(null);
 
-  /* Filtros da aba "Documentos do Radar". */
-  const [origem, setOrigem] = useState<OrigemArquivo | 'todas'>('todas');
-  const [tipoFiltro, setTipoFiltro] = useState<TipoArquivo | 'todos'>('todos');
-  const [demandaFiltro, setDemandaFiltro] = useState<string>('todas');
-  const [buscaDemanda, setBuscaDemanda] = useState('');
+  /* ── Carregamento ─────────────────────────────────────────────────────── */
 
-  const pastas = pastasDaRaiz();
-  const caminho = pastaAtual === RAIZ ? [] : caminhoDe(pastaAtual);
+  const carregarPastas = useCallback(async () => {
+    const res = await fetch('/api/documentos/pastas');
+    const dados = await res.json().catch(() => null);
+    if (!res.ok || !dados) {
+      notificar(dados?.erro ?? 'Não foi possível carregar as pastas.', 'erro');
+      setPastas((p) => p ?? []);
+      return;
+    }
+    setPastas(dados.pastas);
+    setArmazenamento(dados.armazenamento);
+  }, [notificar]);
 
-  function aindaNao(acao: string) {
-    notificar(`${acao} estará disponível quando o Google Drive for conectado.`, 'info');
-  }
+  const carregarDocumentos = useCallback(async () => {
+    const url = aba === 'recentes'
+      ? '/api/documentos?recentes=1'
+      : pastaAtual ? `/api/documentos?pastaId=${encodeURIComponent(pastaAtual)}` : null;
+    if (!url) { setDocumentos([]); return; }
+    setCarregandoDocs(true);
+    const res = await fetch(url);
+    const dados = await res.json().catch(() => null);
+    setCarregandoDocs(false);
+    if (!res.ok || !Array.isArray(dados)) {
+      notificar(dados?.erro ?? 'Não foi possível carregar os arquivos.', 'erro');
+      return;
+    }
+    setDocumentos(dados);
+  }, [aba, pastaAtual, notificar]);
 
-  function abrir(item: ArquivoDrive) {
-    if (item.tipo === 'pasta') {
-      setPastaAtual(item.id);
-      setSelecionado(null);
-      setAbertas((a) => new Set(a).add(item.id));
-    } else {
-      setSelecionado(item);
+  useEffect(() => { void carregarPastas(); }, [carregarPastas]);
+  useEffect(() => { void carregarDocumentos(); }, [carregarDocumentos]);
+
+  /* A primeira pasta de cima já começa aberta na árvore. */
+  useEffect(() => {
+    if (!pastas) return;
+    setAbertas((a) => {
+      if (a.size > 0) return a;
+      return new Set(pastas.filter((p) => p.paiId === null).map((p) => p.id));
+    });
+  }, [pastas]);
+
+  /* Busca no servidor, com uma pausa para não consultar a cada tecla. */
+  useEffect(() => {
+    const termo = busca.trim();
+    if (termo.length < 2) { setResultados(null); return; }
+    const t = setTimeout(async () => {
+      const res = await fetch(`/api/documentos?busca=${encodeURIComponent(termo)}`);
+      const dados = await res.json().catch(() => null);
+      if (res.ok && Array.isArray(dados)) setResultados(dados);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [busca]);
+
+  /* ── Derivados da árvore ──────────────────────────────────────────────── */
+
+  const porId = useMemo(() => new Map((pastas ?? []).map((p) => [p.id, p])), [pastas]);
+
+  const filhasDe = useCallback(
+    (paiId: string | null) => (pastas ?? []).filter((p) => p.paiId === paiId),
+    [pastas],
+  );
+
+  const caminhoDe = useCallback((id: string | null): PastaUI[] => {
+    const caminho: PastaUI[] = [];
+    let atual = id ? porId.get(id) : undefined;
+    while (atual) {
+      caminho.unshift(atual);
+      atual = atual.paiId ? porId.get(atual.paiId) : undefined;
+    }
+    return caminho;
+  }, [porId]);
+
+  /** Subpastas e arquivos em todos os níveis abaixo de uma pasta. */
+  const totaisDe = useCallback((id: string) => {
+    let subpastas = 0;
+    let arquivos = porId.get(id)?.arquivos ?? 0;
+    const fila = [id];
+    while (fila.length) {
+      for (const f of filhasDe(fila.shift()!)) {
+        subpastas++;
+        arquivos += f.arquivos;
+        fila.push(f.id);
+      }
+    }
+    return { subpastas, arquivos };
+  }, [porId, filhasDe]);
+
+  const subpastas = aba === 'pastas' ? filhasDe(pastaAtual) : [];
+  const caminho = caminhoDe(pastaAtual);
+  const buscando = resultados !== null;
+
+  /* Se a pasta aberta sumiu (excluída), volta para o início. */
+  useEffect(() => {
+    if (pastas && pastaAtual && !porId.has(pastaAtual)) setPastaAtual(null);
+  }, [pastas, pastaAtual, porId]);
+
+  function abrirPasta(id: string | null) {
+    setAba('pastas');
+    setPastaAtual(id);
+    setSelecao(null);
+    setBusca('');
+    if (id) {
+      // Abre na árvore o caminho até ela, para a pessoa ver onde está.
+      setAbertas((a) => {
+        const nova = new Set(a);
+        for (const p of caminhoDe(id)) nova.add(p.id);
+        return nova;
+      });
     }
   }
 
-  /** O que a lista da aba atual mostra, já com a busca aplicada. */
-  const itens = useMemo(() => {
-    const termo = busca.trim().toLowerCase();
-    let base: ArquivoDrive[];
+  /* ── Ações ────────────────────────────────────────────────────────────── */
 
-    switch (aba) {
-      case 'pastas':
-        base = pastaAtual === RAIZ ? pastas : conteudoDe(pastaAtual);
-        break;
-      case 'radar':
-        base = documentosDoRadar().filter((a) => {
-          if (origem !== 'todas' && a.origem !== origem) return false;
-          if (tipoFiltro !== 'todos' && a.tipo !== tipoFiltro) return false;
-          if (demandaFiltro === 'sem' && a.demanda) return false;
-          if (demandaFiltro !== 'todas' && demandaFiltro !== 'sem' && a.demanda !== demandaFiltro) {
-            return false;
-          }
-          return true;
-        });
-        break;
-      case 'compartilhados':
-        base = CATALOGO.filter((a) => a.compartilhado);
-        break;
-      case 'recentes':
-        base = [...CATALOGO]
-          .filter((a) => a.tipo !== 'pasta')
-          .sort((a, b) => b.modificadoEm.localeCompare(a.modificadoEm))
-          .slice(0, 10);
-        break;
-      case 'favoritos':
-        base = CATALOGO.filter((a) => a.favorito);
-        break;
-      default:
-        base = conteudoDe(pastaAtual);
+  async function novaPasta(paiId: string | null = pastaAtual) {
+    const onde = paiId ? porId.get(paiId)?.nome : null;
+    const nome = await pedirTexto({
+      titulo: 'Nova pasta',
+      mensagem: onde ? `Dentro de "${onde}".` : 'No primeiro nível.',
+      rotulo: 'Nome da pasta',
+      confirmar: 'Criar',
+      validar: validarNomePasta,
+    });
+    if (nome === null) return;
+    const res = await fetch('/api/documentos/pastas', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ nome, paiId }),
+    });
+    const dados = await res.json().catch(() => null);
+    if (!res.ok) { notificar(dados?.erro ?? 'Não foi possível criar a pasta.', 'erro'); return; }
+    notificar(`Pasta "${nome.trim()}" criada.`, 'ok');
+    if (paiId) setAbertas((a) => new Set(a).add(paiId));
+    await carregarPastas();
+  }
+
+  async function renomearPasta(pasta: PastaUI) {
+    const nome = await pedirTexto({
+      titulo: 'Renomear pasta',
+      rotulo: 'Nome da pasta',
+      valorInicial: pasta.nome,
+      confirmar: 'Salvar',
+      validar: validarNomePasta,
+    });
+    if (nome === null || nome.trim() === pasta.nome) return;
+    const res = await fetch(`/api/documentos/pastas/${pasta.id}`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ nome }),
+    });
+    const dados = await res.json().catch(() => null);
+    if (!res.ok) { notificar(dados?.erro ?? 'Não foi possível renomear.', 'erro'); return; }
+    notificar('Pasta renomeada.', 'ok');
+    setSelecao((s) => (s?.tipo === 'pasta' && s.pasta.id === pasta.id
+      ? { tipo: 'pasta', pasta: { ...pasta, nome: nome.trim() } } : s));
+    await carregarPastas();
+  }
+
+  async function excluirPasta(pasta: PastaUI) {
+    const { subpastas: n, arquivos } = totaisDe(pasta.id);
+    const detalhes = [];
+    if (n > 0) detalhes.push(`${n} ${n === 1 ? 'subpasta' : 'subpastas'}`);
+    if (arquivos > 0) detalhes.push(`${arquivos} ${arquivos === 1 ? 'arquivo' : 'arquivos'}`);
+    const segue = await confirmar({
+      titulo: `Excluir "${pasta.nome}"?`,
+      mensagem: detalhes.length
+        ? 'Tudo o que está dentro dela será apagado junto, sem lixeira para recuperar.'
+        : 'A pasta está vazia.',
+      detalhes: detalhes.length ? [`Serão apagados: ${detalhes.join(' e ')}.`] : undefined,
+      confirmar: 'Excluir',
+      tom: 'perigo',
+    });
+    if (!segue) return;
+    const res = await fetch(`/api/documentos/pastas/${pasta.id}`, { method: 'DELETE' });
+    const dados = await res.json().catch(() => null);
+    if (!res.ok) { notificar(dados?.erro ?? 'Não foi possível excluir.', 'erro'); return; }
+    notificar(`Pasta "${pasta.nome}" excluída.`, 'ok');
+    setSelecao(null);
+    if (pastaAtual && caminhoDe(pastaAtual).some((p) => p.id === pasta.id)) {
+      setPastaAtual(pasta.paiId);
     }
+    await carregarPastas();
+  }
 
-    if (!termo) return base;
-    return base.filter((a) => a.nome.toLowerCase().includes(termo));
-  }, [aba, pastaAtual, pastas, busca, origem, tipoFiltro, demandaFiltro]);
+  async function renomearDocumento(doc: DocumentoUI) {
+    const nome = await pedirTexto({
+      titulo: 'Renomear arquivo',
+      rotulo: 'Nome do arquivo',
+      valorInicial: doc.nome,
+      confirmar: 'Salvar',
+      validar: (v) => (v.trim() ? null : 'Dê um nome ao arquivo.'),
+    });
+    if (nome === null || nome.trim() === doc.nome) return;
+    const res = await fetch(`/api/documentos/${doc.id}`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ nome }),
+    });
+    const dados = await res.json().catch(() => null);
+    if (!res.ok) { notificar(dados?.erro ?? 'Não foi possível renomear.', 'erro'); return; }
+    const atualizado = { ...doc, nome: dados.nome as string };
+    setDocumentos((l) => l.map((d) => (d.id === doc.id ? atualizado : d)));
+    setResultados((l) => l && l.map((d) => (d.id === doc.id ? atualizado : d)));
+    setSelecao({ tipo: 'documento', documento: atualizado });
+    notificar('Arquivo renomeado.', 'ok');
+  }
 
-  /** As demandas que aparecem no filtro lateral, com a contagem de cada uma. */
-  const demandas = useMemo(() => {
-    const mapa = new Map<string, number>();
-    for (const a of documentosDoRadar()) {
-      if (a.demanda) mapa.set(a.demanda, (mapa.get(a.demanda) ?? 0) + 1);
+  async function excluirDocumento(doc: DocumentoUI) {
+    const segue = await confirmar({
+      titulo: `Excluir "${doc.nome}"?`,
+      mensagem: 'O arquivo é apagado do armazenamento, sem lixeira para recuperar.',
+      confirmar: 'Excluir',
+      tom: 'perigo',
+    });
+    if (!segue) return;
+    const res = await fetch(`/api/documentos/${doc.id}`, { method: 'DELETE' });
+    const dados = await res.json().catch(() => null);
+    if (!res.ok) { notificar(dados?.erro ?? 'Não foi possível excluir.', 'erro'); return; }
+    setDocumentos((l) => l.filter((d) => d.id !== doc.id));
+    setResultados((l) => l && l.filter((d) => d.id !== doc.id));
+    setSelecao(null);
+    notificar('Arquivo excluído.', 'ok');
+    await carregarPastas();
+  }
+
+  async function enviar(arquivos: File[]) {
+    if (!pastaAtual) {
+      notificar('Abra uma pasta para enviar arquivos para ela.', 'info');
+      return;
     }
-    const termo = buscaDemanda.trim().toLowerCase();
-    return [...mapa.entries()]
-      .filter(([nome]) => !termo || nome.toLowerCase().includes(termo))
-      .sort((a, b) => b[1] - a[1]);
-  }, [buscaDemanda]);
+    if (arquivos.length === 0) return;
+    if (arquivos.length > MAXIMO_POR_ENVIO) {
+      notificar(`Envie no máximo ${MAXIMO_POR_ENVIO} arquivos por vez.`, 'erro');
+      return;
+    }
+    const grande = arquivos.find((a) => a.size > TAMANHO_MAXIMO_DOCUMENTO);
+    if (grande) {
+      notificar(`"${grande.name}" passa de ${TAMANHO_MAXIMO_DOCUMENTO_TEXTO}.`, 'erro');
+      return;
+    }
+    const vazio = arquivos.find((a) => a.size === 0);
+    if (vazio) { notificar(`"${vazio.name}" está vazio.`, 'erro'); return; }
 
-  const totalRadar = documentosDoRadar().length;
-  const semDemanda = documentosDoRadar().filter((a) => !a.demanda).length;
+    const destino = pastaAtual;
+    setEnvio({ feitos: 0, total: arquivos.length });
+    try {
+      const res = await fetch('/api/documentos/envio', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ arquivos: arquivos.map((a) => ({ nome: a.name, tamanho: a.size })) }),
+      });
+      const links: { chave: string; url: string }[] | { erro?: string } = await res.json();
+      if (!res.ok || !Array.isArray(links)) {
+        throw new Error((links as { erro?: string }).erro ?? 'Não foi possível preparar o envio.');
+      }
+
+      // Sobe em lotes pequenos: dezenas de PUTs de uma vez travam a conexão.
+      let proximo = 0;
+      const enviarProximo = async (): Promise<void> => {
+        const i = proximo++;
+        if (i >= arquivos.length) return;
+        const r = await fetch(links[i].url, { method: 'PUT', body: arquivos[i] }).catch(() => null);
+        if (!r?.ok) throw new Error(`Não foi possível enviar "${arquivos[i].name}". Tente de novo.`);
+        setEnvio((e) => e && { ...e, feitos: e.feitos + 1 });
+        return enviarProximo();
+      };
+      await Promise.all(
+        Array.from({ length: Math.min(ENVIOS_SIMULTANEOS, arquivos.length) }, enviarProximo),
+      );
+
+      const registro = await fetch('/api/documentos', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          pastaId: destino,
+          arquivos: arquivos.map((a, i) => ({ chave: links[i].chave, nome: a.name, tipo: a.type })),
+        }),
+      });
+      const dados = await registro.json().catch(() => null);
+      if (!registro.ok) throw new Error(dados?.erro ?? 'Não foi possível registrar os arquivos.');
+
+      notificar(
+        arquivos.length === 1
+          ? `"${arquivos[0].name}" enviado.`
+          : `${arquivos.length} arquivos enviados.`,
+        'ok',
+      );
+      await Promise.all([carregarPastas(), carregarDocumentos()]);
+    } catch (e) {
+      notificar(e instanceof Error ? e.message : 'Falha no envio.', 'erro');
+    } finally {
+      setEnvio(null);
+    }
+  }
+
+  /* ── Render ───────────────────────────────────────────────────────────── */
+
+  const listaDeDocs = buscando ? resultados : documentos;
+  const vazioNaPasta =
+    !buscando && aba === 'pastas' && !carregandoDocs && subpastas.length === 0 && documentos.length === 0;
+  const podeEnviar = aba === 'pastas' && pastaAtual !== null && !buscando;
 
   return (
     <div className="arq">
       <div className="arq-topo">
         <div>
-          <h1 className="saudacao">Meus arquivos</h1>
-          <p className="saudacao-sub">
-            Seus documentos do Google Drive, organizados e sempre à mão.
-          </p>
+          <h1 className="saudacao">Documentos</h1>
+          <p className="saudacao-sub">As pastas da MSA, guardadas no Radar.</p>
         </div>
 
         <div className="arq-topo-direita">
@@ -158,88 +364,52 @@ export function TelaArquivos({
             <IconeBusca size={17} />
             <input
               className="entrada"
-              placeholder="Buscar arquivos, pastas ou demandas…"
+              placeholder="Buscar arquivos pelo nome…"
               value={busca}
               onChange={(e) => setBusca(e.target.value)}
             />
-          </div>
-          <button
-            className="btn-icone arq-btn-filtro"
-            onClick={() => aindaNao('O filtro avançado')}
-            aria-label="Filtros"
-            title="Filtros"
-          >
-            <IconeFiltro size={18} />
-          </button>
-          <div className="arq-conta">
-            <LogoDrive size={26} />
-            <div>
-              <div className="arq-conta-estado">
-                <span className="arq-ponto-verde" aria-hidden="true" />
-                Google Drive conectado
-              </div>
-              <div className="arq-conta-email">{sessao.email}</div>
-            </div>
           </div>
         </div>
       </div>
 
       <nav className="arq-abas" role="tablist">
-        {ABAS.map((a) => (
+        {([['pastas', 'Pastas'], ['recentes', 'Recentes']] as [Aba, string][]).map(([id, rotulo]) => (
           <button
-            key={a.id}
+            key={id}
             role="tab"
-            aria-selected={aba === a.id}
-            className={`arq-aba${aba === a.id ? ' ativa' : ''}`}
-            onClick={() => {
-              setAba(a.id);
-              setSelecionado(null);
-              if (a.id !== 'pastas' && a.id !== 'todos') setPastaAtual(RAIZ);
-            }}
+            aria-selected={aba === id}
+            className={`arq-aba${aba === id ? ' ativa' : ''}`}
+            onClick={() => { setAba(id); setSelecao(null); setBusca(''); }}
           >
-            {a.rotulo}
+            {rotulo}
           </button>
         ))}
       </nav>
 
       <div className="arq-acoes-barra">
-        {aba === 'pastas' ? (
-          <>
-            <button className="btn btn-primario" onClick={() => aindaNao('Criar pasta')}>
-              <IconeMais size={17} /> Nova pasta <IconeBaixo size={15} />
-            </button>
-            <button className="btn btn-secundario" onClick={() => aindaNao('O atalho')}>
-              <IconeMarcador size={17} /> Adicionar atalho no Radar
-            </button>
-            <button className="btn btn-plano" onClick={() => aindaNao('Conectar outra conta')}>
-              <IconeLink size={17} /> Conectar outra conta
-            </button>
-          </>
-        ) : aba === 'radar' ? (
-          <>
-            <button className="btn btn-primario" onClick={() => aindaNao('Criar arquivo')}>
-              <IconeMais size={17} /> Novo <IconeBaixo size={15} />
-            </button>
-            <button className="btn btn-secundario" onClick={() => aindaNao('Adicionar do Drive')}>
-              <LogoDrive size={17} /> Adicionar do Google Drive
-            </button>
-            <button className="btn btn-secundario" onClick={() => aindaNao('O upload')}>
-              <IconeNuvem size={17} /> Upload do computador
-            </button>
-          </>
-        ) : (
-          <>
-            <button className="btn btn-primario" onClick={() => aindaNao('Criar arquivo')}>
-              <IconeMais size={17} /> Novo <IconeBaixo size={15} />
-            </button>
-            <button className="btn btn-secundario" onClick={() => aindaNao('O upload')}>
-              <IconeEnviar size={17} /> Carregar arquivo
-            </button>
-            <button className="btn btn-secundario" onClick={() => aindaNao('Adicionar do Drive')}>
-              <LogoDrive size={17} /> Adicionar do Google Drive <IconeBaixo size={15} />
-            </button>
-          </>
-        )}
+        <button className="btn btn-primario" onClick={() => novaPasta()} disabled={aba !== 'pastas'}>
+          <IconeMais size={17} /> Nova pasta
+        </button>
+        <button
+          className="btn btn-secundario"
+          onClick={() => entradaArquivo.current?.click()}
+          disabled={!podeEnviar || envio !== null}
+          title={podeEnviar ? undefined : 'Abra uma pasta para enviar arquivos para ela'}
+        >
+          <IconeEnviar size={17} />
+          {envio ? `Enviando ${envio.feitos} de ${envio.total}…` : 'Enviar arquivos'}
+        </button>
+        <input
+          ref={entradaArquivo}
+          type="file"
+          multiple
+          hidden
+          onChange={(e) => {
+            const lista = Array.from(e.target.files ?? []);
+            e.target.value = '';
+            void enviar(lista);
+          }}
+        />
 
         <div className="arq-visao">
           <button
@@ -259,80 +429,136 @@ export function TelaArquivos({
         </div>
       </div>
 
-      <div className={`arq-corpo${selecionado ? ' com-painel' : ''}`}>
+      <div className={`arq-corpo${selecao ? ' com-painel' : ''}`}>
         <aside className="arq-lateral">
-          {aba === 'radar' ? (
-            <FiltrosDoRadar
-              origem={origem} aoMudarOrigem={setOrigem}
-              tipo={tipoFiltro} aoMudarTipo={setTipoFiltro}
-              demandas={demandas} demandaAtual={demandaFiltro}
-              aoMudarDemanda={setDemandaFiltro}
-              busca={buscaDemanda} aoBuscar={setBuscaDemanda}
-              total={totalRadar} semDemanda={semDemanda}
-            />
-          ) : (
-            <ArvoreDoDrive
-              pastas={pastas}
-              pastaAtual={pastaAtual}
-              abertas={abertas}
-              aoAbrirPasta={(id) => { setPastaAtual(id); setSelecionado(null); }}
-              aoAlternar={(id) => setAbertas((a) => {
-                const nova = new Set(a);
-                if (nova.has(id)) nova.delete(id); else nova.add(id);
-                return nova;
-              })}
-              aoIrPara={(destino) => { setAba(destino); setSelecionado(null); }}
-            />
-          )}
+          <div className="arq-bloco">
+            <div className="arq-bloco-titulo simples">Pastas</div>
+            {pastas === null ? (
+              <p className="arq-painel-vazio">Carregando…</p>
+            ) : (
+              <Arvore
+                paiId={null}
+                filhasDe={filhasDe}
+                pastaAtual={aba === 'pastas' ? pastaAtual : undefined}
+                abertas={abertas}
+                aoAbrir={abrirPasta}
+                aoAlternar={(id) => setAbertas((a) => {
+                  const nova = new Set(a);
+                  if (nova.has(id)) nova.delete(id); else nova.add(id);
+                  return nova;
+                })}
+              />
+            )}
+            <ul className="arq-arvore arq-arvore-extra">
+              <li>
+                <button className="arq-no-rotulo" onClick={() => { setAba('recentes'); setSelecao(null); }}>
+                  <IconeRelogio size={16} /> Recentes
+                </button>
+              </li>
+            </ul>
+          </div>
+
+          <div className="arq-armazenamento">
+            <div className="arq-armazenamento-topo">Armazenamento</div>
+            <div className="arq-armazenamento-texto">
+              {tamanhoDocumento(armazenamento.bytes)} em {armazenamento.arquivos}{' '}
+              {armazenamento.arquivos === 1 ? 'arquivo' : 'arquivos'}
+            </div>
+          </div>
         </aside>
 
-        <section className="arq-lista-area">
-          {aba === 'pastas' && pastaAtual === RAIZ ? (
-            <GradeDePastas
-              pastas={itens}
-              aoAbrir={abrir}
-              selecionado={selecionado}
-            />
-          ) : aba === 'radar' ? (
-            <ListaDoRadar itens={itens} selecionado={selecionado} aoSelecionar={setSelecionado} />
+        <section
+          className={`arq-lista-area${arrastando ? ' arq-soltar' : ''}`}
+          onDragOver={(e) => {
+            if (!podeEnviar || !e.dataTransfer.types.includes('Files')) return;
+            e.preventDefault();
+            setArrastando(true);
+          }}
+          onDragLeave={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setArrastando(false);
+          }}
+          onDrop={(e) => {
+            if (!podeEnviar) return;
+            e.preventDefault();
+            setArrastando(false);
+            void enviar(Array.from(e.dataTransfer.files));
+          }}
+        >
+          {buscando ? (
+            <div className="arq-caminho">
+              <span className="arq-caminho-item atual">
+                {resultados.length} {resultados.length === 1 ? 'resultado' : 'resultados'} para “{busca.trim()}”
+              </span>
+            </div>
+          ) : aba === 'recentes' ? (
+            <div className="arq-caminho">
+              <span className="arq-caminho-item atual">Últimos arquivos que entraram</span>
+            </div>
           ) : (
-            <>
-              <div className="arq-caminho">
-                <button className="arq-caminho-item" onClick={() => setPastaAtual(RAIZ)}>
-                  Meu Drive
-                </button>
-                {caminho.map((p) => (
-                  <span key={p.id} className="arq-caminho-parte">
-                    <IconeDireita size={14} />
-                    <button
-                      className={`arq-caminho-item${p.id === pastaAtual ? ' atual' : ''}`}
-                      onClick={() => setPastaAtual(p.id)}
-                    >
-                      {p.nome}
-                    </button>
-                  </span>
-                ))}
-              </div>
+            <div className="arq-caminho">
+              <button className="arq-caminho-item" onClick={() => abrirPasta(null)}>
+                Documentos
+              </button>
+              {caminho.map((p) => (
+                <span key={p.id} className="arq-caminho-parte">
+                  <IconeDireita size={14} />
+                  <button
+                    className={`arq-caminho-item${p.id === pastaAtual ? ' atual' : ''}`}
+                    onClick={() => abrirPasta(p.id)}
+                  >
+                    {p.nome}
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
 
-              {emGrade ? (
-                <GradeDePastas pastas={itens} aoAbrir={abrir} selecionado={selecionado} />
-              ) : (
-                <ListaDeArquivos
-                  itens={itens}
-                  selecionado={selecionado}
-                  aoAbrir={abrir}
-                  aoMenu={() => aindaNao('Este menu')}
-                />
-              )}
-            </>
+          {pastas === null ? (
+            <div className="vazio"><p className="vazio-texto">Carregando…</p></div>
+          ) : vazioNaPasta ? (
+            <div className="vazio">
+              <div className="vazio-icone">📁</div>
+              <div className="vazio-titulo">Pasta vazia</div>
+              <p className="vazio-texto">
+                {pastaAtual
+                  ? 'Crie uma subpasta ou arraste arquivos para cá.'
+                  : 'Crie a primeira pasta para começar.'}
+              </p>
+            </div>
+          ) : emGrade ? (
+            <Grade
+              pastas={buscando ? [] : subpastas}
+              documentos={listaDeDocs ?? []}
+              selecao={selecao}
+              aoAbrirPasta={abrirPasta}
+              aoSelecionar={setSelecao}
+            />
+          ) : (
+            <Tabela
+              pastas={buscando ? [] : subpastas}
+              documentos={listaDeDocs ?? []}
+              mostrarLocal={buscando || aba === 'recentes'}
+              caminhoDe={caminhoDe}
+              selecao={selecao}
+              aoAbrirPasta={abrirPasta}
+              aoSelecionar={setSelecao}
+              carregando={carregandoDocs}
+            />
           )}
         </section>
 
-        {selecionado && (
+        {selecao && (
           <PainelArquivo
-            arquivo={selecionado}
-            aoFechar={() => setSelecionado(null)}
-            notificar={notificar}
+            selecao={selecao}
+            caminho={caminhoDe(selecao.tipo === 'pasta' ? selecao.pasta.paiId : selecao.documento.pastaId)}
+            totais={selecao.tipo === 'pasta' ? totaisDe(selecao.pasta.id) : null}
+            aoFechar={() => setSelecao(null)}
+            aoAbrirPasta={abrirPasta}
+            aoNovaSubpasta={(id) => novaPasta(id)}
+            aoRenomearPasta={renomearPasta}
+            aoExcluirPasta={excluirPasta}
+            aoRenomearDocumento={renomearDocumento}
+            aoExcluirDocumento={excluirDocumento}
           />
         )}
       </div>
@@ -342,146 +568,76 @@ export function TelaArquivos({
 
 /* ══ Árvore lateral ══════════════════════════════════════════════════════ */
 
-function ArvoreDoDrive({
-  pastas,
-  pastaAtual,
-  abertas,
-  aoAbrirPasta,
-  aoAlternar,
-  aoIrPara,
+function Arvore({
+  paiId, filhasDe, pastaAtual, abertas, aoAbrir, aoAlternar,
 }: {
-  pastas: ArquivoDrive[];
-  pastaAtual: string;
+  paiId: string | null;
+  filhasDe: (id: string | null) => PastaUI[];
+  pastaAtual: string | null | undefined;
   abertas: Set<string>;
-  aoAbrirPasta: (id: string) => void;
+  aoAbrir: (id: string) => void;
   aoAlternar: (id: string) => void;
-  aoIrPara: (aba: AbaArquivos) => void;
 }) {
-  const raizAberta = abertas.has(RAIZ);
+  const filhas = filhasDe(paiId);
+  if (filhas.length === 0) return null;
 
   return (
-    <>
-      <div className="arq-bloco">
-        <div className="arq-bloco-titulo">
-          <LogoDrive size={20} /> Google Drive · MSA
-        </div>
-
-        <ul className="arq-arvore">
-          <li>
-            <div className={`arq-no${pastaAtual === RAIZ ? ' ativo' : ''}`}>
+    <ul className={paiId === null ? 'arq-arvore' : 'arq-arvore-filhos'}>
+      {filhas.map((p) => {
+        const temFilhas = filhasDe(p.id).length > 0;
+        const aberta = abertas.has(p.id);
+        return (
+          <li key={p.id}>
+            <div className={`arq-no${pastaAtual === p.id ? ' ativo' : ''}`}>
               <button
                 className="arq-no-seta"
-                onClick={() => aoAlternar(RAIZ)}
-                aria-label={raizAberta ? 'Recolher' : 'Expandir'}
+                onClick={() => aoAlternar(p.id)}
+                aria-label={aberta ? 'Recolher' : 'Expandir'}
+                style={temFilhas ? undefined : { visibility: 'hidden' }}
               >
-                {raizAberta ? <IconeBaixo size={14} /> : <IconeDireita size={14} />}
+                {aberta ? <IconeBaixo size={14} /> : <IconeDireita size={14} />}
               </button>
-              <button className="arq-no-rotulo" onClick={() => aoAbrirPasta(RAIZ)}>
-                <IconePasta size={16} /> Meu Drive
+              <button className="arq-no-rotulo" onClick={() => aoAbrir(p.id)} title={p.nome}>
+                <IconePasta size={16} /> <span className="arq-no-texto">{p.nome}</span>
               </button>
             </div>
-
-            {raizAberta && (
-              <ul className="arq-arvore-filhos">
-                {pastas.map((p) => (
-                  <li key={p.id}>
-                    <div className={`arq-no${pastaAtual === p.id ? ' ativo' : ''}`}>
-                      <button
-                        className="arq-no-seta"
-                        onClick={() => aoAlternar(p.id)}
-                        aria-label="Expandir"
-                      >
-                        <IconeDireita size={14} />
-                      </button>
-                      <button className="arq-no-rotulo" onClick={() => aoAbrirPasta(p.id)}>
-                        <IconePasta size={16} /> {p.nome.replace(/^\d+ - /, '')}
-                      </button>
-                    </div>
-                  </li>
-                ))}
-              </ul>
+            {aberta && temFilhas && (
+              <Arvore
+                paiId={p.id}
+                filhasDe={filhasDe}
+                pastaAtual={pastaAtual}
+                abertas={abertas}
+                aoAbrir={aoAbrir}
+                aoAlternar={aoAlternar}
+              />
             )}
           </li>
-        </ul>
-
-        <ul className="arq-arvore arq-arvore-extra">
-          <li>
-            <button className="arq-no-rotulo" onClick={() => aoIrPara('compartilhados')}>
-              <IconeEquipe size={16} /> Compartilhados comigo
-            </button>
-          </li>
-          <li>
-            <button className="arq-no-rotulo" onClick={() => aoIrPara('recentes')}>
-              <IconeRelogio size={16} /> Recentes
-            </button>
-          </li>
-          <li>
-            <button className="arq-no-rotulo" onClick={() => aoIrPara('favoritos')}>
-              <IconeEstrela size={16} /> Com estrela
-            </button>
-          </li>
-          <li>
-            <span className="arq-no-rotulo arq-no-inerte">
-              <IconeLixeira size={16} /> Lixeira
-            </span>
-          </li>
-        </ul>
-      </div>
-
-      <div className="arq-bloco">
-        <div className="arq-bloco-titulo simples">Pastas do Radar</div>
-        <ul className="arq-arvore arq-arvore-extra">
-          <li>
-            <button className="arq-no-rotulo" onClick={() => aoIrPara('radar')}>
-              <IconePasta size={16} /> Documentos das Demandas
-            </button>
-          </li>
-          <li>
-            <button className="arq-no-rotulo" onClick={() => aoIrPara('favoritos')}>
-              <IconePasta size={16} /> Favoritos
-            </button>
-          </li>
-          <li>
-            <button className="arq-no-rotulo" onClick={() => aoIrPara('todos')}>
-              <IconePasta size={16} /> Meus Arquivos
-            </button>
-          </li>
-        </ul>
-      </div>
-
-      <div className="arq-armazenamento">
-        <div className="arq-armazenamento-topo">Armazenamento (Google Drive)</div>
-        <div className="arq-armazenamento-trilho">
-          <span
-            className="arq-armazenamento-barra"
-            style={{ width: `${(ARMAZENAMENTO.usado / ARMAZENAMENTO.total) * 100}%` }}
-          />
-        </div>
-        <div className="arq-armazenamento-texto">{ARMAZENAMENTO.rotulo}</div>
-      </div>
-    </>
+        );
+      })}
+    </ul>
   );
 }
 
-/* ══ Lista de arquivos ═══════════════════════════════════════════════════ */
+/* ══ Lista ═══════════════════════════════════════════════════════════════ */
 
-function ListaDeArquivos({
-  itens,
-  selecionado,
-  aoAbrir,
-  aoMenu,
+function Tabela({
+  pastas, documentos, mostrarLocal, caminhoDe, selecao, aoAbrirPasta, aoSelecionar, carregando,
 }: {
-  itens: ArquivoDrive[];
-  selecionado: ArquivoDrive | null;
-  aoAbrir: (a: ArquivoDrive) => void;
-  aoMenu: () => void;
+  pastas: PastaUI[];
+  documentos: DocumentoUI[];
+  mostrarLocal: boolean;
+  caminhoDe: (id: string | null) => PastaUI[];
+  selecao: Selecao | null;
+  aoAbrirPasta: (id: string) => void;
+  aoSelecionar: (s: Selecao) => void;
+  carregando: boolean;
 }) {
-  if (itens.length === 0) {
+  if (pastas.length === 0 && documentos.length === 0) {
     return (
       <div className="vazio">
-        <div className="vazio-icone">📁</div>
-        <div className="vazio-titulo">Nada por aqui</div>
-        <p className="vazio-texto">Nenhum arquivo corresponde ao que você procurou.</p>
+        <div className="vazio-icone">📄</div>
+        <div className="vazio-titulo">{carregando ? 'Carregando…' : 'Nada por aqui'}</div>
+        {!carregando && <p className="vazio-texto">Nenhum arquivo encontrado.</p>}
       </div>
     );
   }
@@ -492,31 +648,69 @@ function ListaDeArquivos({
         <thead>
           <tr>
             <th>Nome</th>
-            <th className="col-estreita">Última modificação</th>
+            {mostrarLocal && <th className="col-estreita">Pasta</th>}
+            <th className="col-estreita">Modificado</th>
             <th className="col-estreita">Tamanho</th>
             <th className="col-estreita" />
           </tr>
         </thead>
         <tbody>
-          {itens.map((a) => (
+          {pastas.map((p) => (
             <tr
-              key={a.id}
-              className={`linha-clicavel${selecionado?.id === a.id ? ' arq-linha-ativa' : ''}`}
-              onClick={() => aoAbrir(a)}
+              key={p.id}
+              className={`linha-clicavel${selecao?.tipo === 'pasta' && selecao.pasta.id === p.id ? ' arq-linha-ativa' : ''}`}
+              onClick={() => aoAbrirPasta(p.id)}
             >
               <td>
                 <span className="arq-nome-celula">
-                  <ArquivoIcone tipo={a.tipo} size={17} />
-                  <span className="arq-nome">{a.nome}</span>
+                  <ArquivoIcone tipo="pasta" size={17} />
+                  <span className="arq-nome">{p.nome}</span>
                 </span>
               </td>
-              <td className="col-estreita texto-suave">{dataLegivel(a.modificadoEm)}</td>
-              <td className="col-estreita texto-suave">{tamanhoLegivel(a.tamanho)}</td>
+              {mostrarLocal && <td className="col-estreita" />}
+              <td className="col-estreita texto-suave">{dataDocumento(p.atualizadoEm)}</td>
+              <td className="col-estreita texto-suave">—</td>
               <td className="col-estreita">
                 <button
                   className="btn-icone"
-                  onClick={(e) => { e.stopPropagation(); aoMenu(); }}
-                  aria-label={`Ações de ${a.nome}`}
+                  onClick={(e) => { e.stopPropagation(); aoSelecionar({ tipo: 'pasta', pasta: p }); }}
+                  aria-label={`Ações de ${p.nome}`}
+                >
+                  <IconeMaisTres size={17} />
+                </button>
+              </td>
+            </tr>
+          ))}
+          {documentos.map((d) => (
+            <tr
+              key={d.id}
+              className={`linha-clicavel${selecao?.tipo === 'documento' && selecao.documento.id === d.id ? ' arq-linha-ativa' : ''}`}
+              onClick={() => aoSelecionar({ tipo: 'documento', documento: d })}
+              onDoubleClick={() => window.open(`/api/documentos/${d.id}`, '_blank', 'noopener')}
+            >
+              <td>
+                <span className="arq-nome-celula">
+                  <ArquivoIcone tipo={tipoVisual(d.nome, d.tipo)} size={17} />
+                  <span className="arq-nome">{d.nome}</span>
+                </span>
+              </td>
+              {mostrarLocal && (
+                <td className="col-estreita texto-suave">
+                  <button
+                    className="arq-link-pasta"
+                    onClick={(e) => { e.stopPropagation(); aoAbrirPasta(d.pastaId); }}
+                  >
+                    {caminhoDe(d.pastaId).at(-1)?.nome ?? '—'}
+                  </button>
+                </td>
+              )}
+              <td className="col-estreita texto-suave">{dataDocumento(d.modificadoEm)}</td>
+              <td className="col-estreita texto-suave">{tamanhoDocumento(d.tamanho)}</td>
+              <td className="col-estreita">
+                <button
+                  className="btn-icone"
+                  onClick={(e) => { e.stopPropagation(); aoSelecionar({ tipo: 'documento', documento: d }); }}
+                  aria-label={`Ações de ${d.nome}`}
                 >
                   <IconeMaisTres size={17} />
                 </button>
@@ -529,255 +723,51 @@ function ListaDeArquivos({
   );
 }
 
-/* ══ Grade de pastas ═════════════════════════════════════════════════════ */
+/* ══ Grade ═══════════════════════════════════════════════════════════════ */
 
-function GradeDePastas({
-  pastas,
-  aoAbrir,
-  selecionado,
+function Grade({
+  pastas, documentos, selecao, aoAbrirPasta, aoSelecionar,
 }: {
-  pastas: ArquivoDrive[];
-  aoAbrir: (a: ArquivoDrive) => void;
-  selecionado: ArquivoDrive | null;
+  pastas: PastaUI[];
+  documentos: DocumentoUI[];
+  selecao: Selecao | null;
+  aoAbrirPasta: (id: string) => void;
+  aoSelecionar: (s: Selecao) => void;
 }) {
-  if (pastas.length === 0) {
+  if (pastas.length === 0 && documentos.length === 0) {
     return (
       <div className="vazio">
-        <div className="vazio-icone">📁</div>
+        <div className="vazio-icone">📄</div>
         <div className="vazio-titulo">Nada por aqui</div>
-        <p className="vazio-texto">Nenhuma pasta corresponde ao que você procurou.</p>
       </div>
     );
   }
-
   return (
-    <>
-      <div className="arq-grade-topo">
-        <span className="arq-grade-titulo">
-          <ArquivoIcone tipo="pasta" size={18} />
-          <span>
-            <strong>MSA</strong>
-            <span className="arq-grade-sub">
-              Pasta no Google Drive · {pastas.filter((p) => p.tipo === 'pasta').length} pastas,{' '}
-              {pastas.reduce((s, p) => s + contarArquivos(p.id), 0)} arquivos
-            </span>
+    <div className="arq-grade">
+      {pastas.map((p) => (
+        <button key={p.id} className="arq-cartao" onClick={() => aoAbrirPasta(p.id)}>
+          <ArquivoIcone tipo="pasta" size={26} />
+          <span className="arq-cartao-nome">{p.nome}</span>
+          <span className="arq-cartao-meta">
+            {p.arquivos} {p.arquivos === 1 ? 'arquivo' : 'arquivos'}
           </span>
-        </span>
-        <span className="arq-ordenar">
-          Última modificação <IconeOrdenar size={15} />
-        </span>
-      </div>
-
-      <div className="arq-grade">
-        {pastas.map((p) => (
-          <button
-            key={p.id}
-            className={`arq-cartao${selecionado?.id === p.id ? ' ativo' : ''}`}
-            onClick={() => aoAbrir(p)}
-          >
-            <ArquivoIcone tipo={p.tipo} size={26} />
-            <span className="arq-cartao-nome">{p.nome}</span>
-            <span className="arq-cartao-meta">
-              {p.tipo === 'pasta'
-                ? `${contarArquivos(p.id)} ${contarArquivos(p.id) === 1 ? 'arquivo' : 'arquivos'}`
-                : tamanhoLegivel(p.tamanho)}
-              {' · '}{dataLegivel(p.modificadoEm).slice(0, 10)}
-            </span>
-          </button>
-        ))}
-      </div>
-    </>
+        </button>
+      ))}
+      {documentos.map((d) => (
+        <button
+          key={d.id}
+          className={`arq-cartao${selecao?.tipo === 'documento' && selecao.documento.id === d.id ? ' ativo' : ''}`}
+          onClick={() => aoSelecionar({ tipo: 'documento', documento: d })}
+          onDoubleClick={() => window.open(`/api/documentos/${d.id}`, '_blank', 'noopener')}
+        >
+          <ArquivoIcone tipo={tipoVisual(d.nome, d.tipo)} size={26} />
+          <span className="arq-cartao-nome">{d.nome}</span>
+          <span className="arq-cartao-meta">
+            {tamanhoDocumento(d.tamanho)} · {dataDocumento(d.modificadoEm).slice(0, 10)}
+          </span>
+        </button>
+      ))}
+    </div>
   );
 }
 
-/* ══ Documentos do Radar ═════════════════════════════════════════════════ */
-
-function FiltrosDoRadar({
-  origem, aoMudarOrigem,
-  tipo, aoMudarTipo,
-  demandas, demandaAtual, aoMudarDemanda,
-  busca, aoBuscar,
-  total, semDemanda,
-}: {
-  origem: OrigemArquivo | 'todas';
-  aoMudarOrigem: (o: OrigemArquivo | 'todas') => void;
-  tipo: TipoArquivo | 'todos';
-  aoMudarTipo: (t: TipoArquivo | 'todos') => void;
-  demandas: [string, number][];
-  demandaAtual: string;
-  aoMudarDemanda: (d: string) => void;
-  busca: string;
-  aoBuscar: (b: string) => void;
-  total: number;
-  semDemanda: number;
-}) {
-  const porOrigem = (o: OrigemArquivo) => documentosDoRadar().filter((a) => a.origem === o).length;
-  const porTipo = (t: TipoArquivo) => documentosDoRadar().filter((a) => a.tipo === t).length;
-
-  return (
-    <>
-      <div className="arq-bloco">
-        <div className="arq-bloco-titulo simples">Origem</div>
-        <ul className="arq-filtros">
-          <li>
-            <button
-              className={`arq-filtro${origem === 'todas' ? ' ativo' : ''}`}
-              onClick={() => aoMudarOrigem('todas')}
-            >
-              <span>Todos</span><span className="arq-filtro-conta">{total}</span>
-            </button>
-          </li>
-          {(['upload', 'radar', 'drive'] as OrigemArquivo[]).map((o) => (
-            <li key={o}>
-              <button
-                className={`arq-filtro${origem === o ? ' ativo' : ''}`}
-                onClick={() => aoMudarOrigem(o)}
-              >
-                <span>
-                  {o === 'upload' ? 'Anexos de demandas'
-                    : o === 'radar' ? 'Criados no Radar'
-                    : 'Importados do Drive'}
-                </span>
-                <span className="arq-filtro-conta">{porOrigem(o)}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      </div>
-
-      <div className="arq-bloco">
-        <div className="arq-bloco-titulo simples">Tipo de arquivo</div>
-        <ul className="arq-filtros">
-          {ROTULO_TIPO_FILTRO.map((t) => (
-            <li key={t.id}>
-              <button
-                className={`arq-filtro${tipo === t.id ? ' ativo' : ''}`}
-                onClick={() => aoMudarTipo(t.id)}
-              >
-                <span>{t.rotulo}</span>
-                <span className="arq-filtro-conta">
-                  {t.id === 'todos' ? total : porTipo(t.id as TipoArquivo)}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      </div>
-
-      <div className="arq-bloco">
-        <div className="arq-bloco-titulo simples">Demandas</div>
-        <div className="arq-busca arq-busca-lateral">
-          <IconeBusca size={15} />
-          <input
-            className="entrada"
-            placeholder="Buscar demanda…"
-            value={busca}
-            onChange={(e) => aoBuscar(e.target.value)}
-          />
-        </div>
-        <ul className="arq-filtros">
-          <li>
-            <button
-              className={`arq-filtro${demandaAtual === 'todas' ? ' ativo' : ''}`}
-              onClick={() => aoMudarDemanda('todas')}
-            >
-              <span>Todas as demandas</span><span className="arq-filtro-conta">{total}</span>
-            </button>
-          </li>
-          {demandas.map(([nome, quantos]) => (
-            <li key={nome}>
-              <button
-                className={`arq-filtro${demandaAtual === nome ? ' ativo' : ''}`}
-                onClick={() => aoMudarDemanda(nome)}
-                title={nome}
-              >
-                <span className="arq-filtro-nome">{nome}</span>
-                <span className="arq-filtro-conta">{quantos}</span>
-              </button>
-            </li>
-          ))}
-          <li>
-            <button
-              className={`arq-filtro${demandaAtual === 'sem' ? ' ativo' : ''}`}
-              onClick={() => aoMudarDemanda('sem')}
-            >
-              <span>Sem demanda</span><span className="arq-filtro-conta">{semDemanda}</span>
-            </button>
-          </li>
-        </ul>
-      </div>
-    </>
-  );
-}
-
-function ListaDoRadar({
-  itens,
-  selecionado,
-  aoSelecionar,
-}: {
-  itens: ArquivoDrive[];
-  selecionado: ArquivoDrive | null;
-  aoSelecionar: (a: ArquivoDrive) => void;
-}) {
-  return (
-    <>
-      <div className="arq-radar-cabecalho">
-        <ArquivoIcone tipo="pasta" size={20} />
-        <div>
-          <div className="arq-radar-titulo">Documentos do Radar</div>
-          <div className="arq-radar-sub">
-            Arquivos organizados por demanda, que você adicionou ou criou no Radar.
-          </div>
-        </div>
-      </div>
-
-      {itens.length === 0 ? (
-        <div className="vazio">
-          <div className="vazio-icone">📄</div>
-          <div className="vazio-titulo">Nenhum documento</div>
-          <p className="vazio-texto">Nenhum arquivo corresponde aos filtros escolhidos.</p>
-        </div>
-      ) : (
-        <div className="tabela-envolvente">
-          <table className="tabela arq-tabela">
-            <thead>
-              <tr>
-                <th>Nome</th>
-                <th className="col-estreita">Demanda</th>
-                <th className="col-estreita">Origem</th>
-                <th className="col-estreita">Data</th>
-                <th className="col-estreita">Tamanho</th>
-              </tr>
-            </thead>
-            <tbody>
-              {itens.map((a) => (
-                <tr
-                  key={a.id}
-                  className={`linha-clicavel${selecionado?.id === a.id ? ' arq-linha-ativa' : ''}`}
-                  onClick={() => aoSelecionar(a)}
-                >
-                  <td>
-                    <span className="arq-nome-celula">
-                      <ArquivoIcone tipo={a.tipo} size={17} />
-                      <span className="arq-nome">{a.nome}</span>
-                    </span>
-                  </td>
-                  <td className="col-estreita texto-suave">{a.demanda ?? '—'}</td>
-                  <td className="col-estreita">
-                    <span className={`arq-selo-origem origem-${a.origem}`}>
-                      {ROTULO_ORIGEM[a.origem]}
-                    </span>
-                  </td>
-                  <td className="col-estreita texto-suave">
-                    {dataLegivel(a.modificadoEm).slice(0, 10)}
-                  </td>
-                  <td className="col-estreita texto-suave">{tamanhoLegivel(a.tamanho)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </>
-  );
-}
