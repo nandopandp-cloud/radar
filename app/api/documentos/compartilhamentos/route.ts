@@ -46,8 +46,9 @@ export async function GET(req: Request) {
 
 /**
  * Define com quem o item fica compartilhado: { pastaId | documentoId,
- * usuarioIds }. Quem sai da lista perde o acesso; quem entra ganha. Contas
- * que já veem a área inteira são ignoradas — para elas não muda nada.
+ * usuarioIds }. Quem sai da lista perde o acesso; quem entra ganha. Para
+ * contas que já veem a área inteira, o compartilhamento não muda o acesso:
+ * serve para o item aparecer na aba "Compartilhados comigo" delas.
  */
 export async function PUT(req: Request) {
   const check = await acessoCompleto();
@@ -60,9 +61,11 @@ export async function PUT(req: Request) {
 
   const validos = await prisma.usuario.findMany({
     where: {
-      id: { in: pedidos.filter((x): x is string => typeof x === 'string') },
+      AND: [
+        { id: { in: pedidos.filter((x): x is string => typeof x === 'string') } },
+        { id: { not: check.sessao.sub } },
+      ],
       ativo: true,
-      recursosExperimentais: false,
     },
     select: { id: true },
   });

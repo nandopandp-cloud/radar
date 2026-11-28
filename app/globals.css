@@ -3638,3 +3638,10 @@ tr.arq-alvo > td { box-shadow: none; }
 .arq-popover-emojis .arq-emoji { font-size: 17px; padding: 5px 0; }
 /* Dois botões de atalho na árvore: menos recuo entre eles. */
 .arq-no .arq-no-mais + .arq-no-mais { margin-left: -4px; }
+
+/* Contador ao lado de "Compartilhados comigo" (aba e atalho da árvore). */
+.arq-aba-conta {
+  display: inline-grid; place-items: center; min-width: 18px; height: 18px;
+  margin-left: 6px; padding: 0 5px; border-radius: 999px;
+  font-size: 11px; font-weight: 700; background: var(--marca-clara); color: var(--marca);
+}

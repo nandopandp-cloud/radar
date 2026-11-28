@@ -35,15 +35,18 @@ export async function GET() {
     });
   }
 
-  const [pastas, total] = await Promise.all([
+  const [pastas, total, compartilhadosComigo] = await Promise.all([
     listarPastas(),
     prisma.documento.aggregate({ _sum: { tamanho: true }, _count: { _all: true } }),
+    prisma.compartilhamento.count({ where: { usuarioId: check.sessao.sub } }),
   ]);
   return NextResponse.json({
     modo: check.modo,
     pastas,
     avulsos: [],
     armazenamento: { bytes: total._sum.tamanho ?? 0, arquivos: total._count._all },
+    // Quantos itens a aba "Compartilhados comigo" tem; zero esconde a aba.
+    compartilhadosComigo,
   });
 }
 

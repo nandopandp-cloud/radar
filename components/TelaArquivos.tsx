@@ -13,12 +13,12 @@ import {
 } from '@/components/icones';
 import {
   dataDocumento, MAXIMO_POR_ENVIO, tamanhoDocumento, TAMANHO_MAXIMO_DOCUMENTO,
-  TAMANHO_MAXIMO_DOCUMENTO_TEXTO, tipoVisual, validarNomePasta, type DocumentoUI,
-  type ModoDocumentos, type PastaUI,
+  TAMANHO_MAXIMO_DOCUMENTO_TEXTO, tipoVisual, validarNomePasta, type CompartilhadoComigo,
+  type DocumentoUI, type ModoDocumentos, type PastaUI,
 } from '@/lib/documentos';
 import type { Notificar } from '@/lib/tipos';
 
-type Aba = 'pastas' | 'recentes';
+type Aba = 'pastas' | 'recentes' | 'compartilhados';
 
 /** Quantos arquivos sobem ao R2 em paralelo. */
 const ENVIOS_SIMULTANEOS = 3;
@@ -52,6 +52,9 @@ export function TelaArquivos({ notificar }: { notificar: Notificar }) {
   const [envio, setEnvio] = useState<{ feitos: number; total: number } | null>(null);
   const [arrastando, setArrastando] = useState(false);
   const [compartilhando, setCompartilhando] = useState<Selecao | null>(null);
+  /** Quantos itens foram compartilhados com a pessoa; zero esconde a aba. */
+  const [qtdComigo, setQtdComigo] = useState(0);
+  const [comigo, setComigo] = useState<CompartilhadoComigo[] | null>(null);
   const [movendo, setMovendo] = useState<Selecao | null>(null);
   /** Balão rápido de cor e emoji: qual pasta e onde ele abre na tela. */
   const [aparencia, setAparencia] = useState<{ pastaId: string; x: number; y: number } | null>(null);
@@ -77,9 +80,11 @@ export function TelaArquivos({ notificar }: { notificar: Notificar }) {
     setPastas(dados.pastas);
     setAvulsos(dados.avulsos ?? []);
     setArmazenamento(dados.armazenamento);
+    setQtdComigo(dados.compartilhadosComigo ?? 0);
   }, [notificar]);
 
   const carregarDocumentos = useCallback(async () => {
+    if (aba === 'compartilhados') { setDocumentos([]); return; }
     const url = aba === 'recentes'
       ? '/api/documentos?recentes=1'
       : pastaAtual ? `/api/documentos?pastaId=${encodeURIComponent(pastaAtual)}` : null;
@@ -97,6 +102,29 @@ export function TelaArquivos({ notificar }: { notificar: Notificar }) {
 
   useEffect(() => { void carregarPastas(); }, [carregarPastas]);
   useEffect(() => { void carregarDocumentos(); }, [carregarDocumentos]);
+
+  /*
+   * A lista "Compartilhados comigo" aparece na aba própria e, para quem só
+   * recebeu compartilhamentos, também é o início da área.
+   */
+  const mostrarComigo =
+    aba === 'compartilhados' || (modo === 'compartilhado' && aba === 'pastas' && pastaAtual === null);
+  useEffect(() => {
+    if (!mostrarComigo) return;
+    let vivo = true;
+    (async () => {
+      const res = await fetch('/api/documentos/compartilhados-comigo');
+      const dados = await res.json().catch(() => null);
+      if (!vivo) return;
+      if (!res.ok || !Array.isArray(dados)) {
+        notificar(dados?.erro ?? 'Não foi possível carregar os compartilhados.', 'erro');
+        setComigo([]);
+        return;
+      }
+      setComigo(dados);
+    })();
+    return () => { vivo = false; };
+  }, [mostrarComigo, notificar]);
 
   /* Busca no servidor, com uma pausa para não consultar a cada tecla. */
   useEffect(() => {
@@ -606,7 +634,13 @@ export function TelaArquivos({ notificar }: { notificar: Notificar }) {
 
       {completo && (
         <nav className="arq-abas" role="tablist">
-          {([['pastas', 'Pastas'], ['recentes', 'Recentes']] as [Aba, string][]).map(([id, rotulo]) => (
+          {([
+            ['pastas', 'Pastas', 0],
+            ['recentes', 'Recentes', 0],
+            // Só aparece quando alguém compartilhou algo com a pessoa.
+            ...(qtdComigo > 0 || aba === 'compartilhados'
+              ? [['compartilhados', 'Compartilhados comigo', qtdComigo]] : []),
+          ] as [Aba, string, number][]).map(([id, rotulo, contagem]) => (
             <button
               key={id}
               role="tab"
@@ -615,6 +649,7 @@ export function TelaArquivos({ notificar }: { notificar: Notificar }) {
               onClick={() => { setAba(id); setSelecao(null); setBusca(''); }}
             >
               {rotulo}
+              {contagem > 0 && <span className="arq-aba-conta">{contagem}</span>}
             </button>
           ))}
         </nav>
@@ -709,6 +744,17 @@ export function TelaArquivos({ notificar }: { notificar: Notificar }) {
                     <IconeRelogio size={16} /> Recentes
                   </button>
                 </li>
+                {qtdComigo > 0 && (
+                  <li>
+                    <button
+                      className="arq-no-rotulo"
+                      onClick={() => { setAba('compartilhados'); setSelecao(null); setBusca(''); }}
+                    >
+                      <IconeEquipe size={16} /> Compartilhados comigo
+                      <span className="arq-aba-conta">{qtdComigo}</span>
+                    </button>
+                  </li>
+                )}
               </ul>
             )}
           </div>
@@ -751,6 +797,10 @@ export function TelaArquivos({ notificar }: { notificar: Notificar }) {
             <div className="arq-caminho">
               <span className="arq-caminho-item atual">Últimos arquivos que entraram</span>
             </div>
+          ) : aba === 'compartilhados' ? (
+            <div className="arq-caminho">
+              <span className="arq-caminho-item atual">O que compartilharam com você</span>
+            </div>
           ) : (
             <div className="arq-caminho">
               <button
@@ -777,6 +827,13 @@ export function TelaArquivos({ notificar }: { notificar: Notificar }) {
 
           {pastas === null ? (
             <div className="vazio"><p className="vazio-texto">Carregando…</p></div>
+          ) : mostrarComigo && !buscando ? (
+            <ListaComigo
+              itens={comigo}
+              selecao={selecao}
+              aoAbrirPasta={abrirPasta}
+              aoSelecionar={setSelecao}
+            />
           ) : vazioNaPasta ? (
             <div className="vazio">
               <div className="vazio-icone">📁</div>
@@ -1121,6 +1178,102 @@ function Tabela({
                   onClick={(e) => { e.stopPropagation(); aoSelecionar({ tipo: 'documento', documento: d }); }}
                   aria-label={`Detalhes e ações de ${d.nome}`}
                   title="Detalhes e ações"
+                >
+                  <IconeMaisTres size={17} />
+                </button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/* ══ Compartilhados comigo ═══════════════════════════════════════════════ */
+
+function ListaComigo({
+  itens, selecao, aoAbrirPasta, aoSelecionar,
+}: {
+  itens: CompartilhadoComigo[] | null;
+  selecao: Selecao | null;
+  aoAbrirPasta: (id: string) => void;
+  aoSelecionar: (s: Selecao) => void;
+}) {
+  if (itens === null) return <div className="vazio"><p className="vazio-texto">Carregando…</p></div>;
+  if (itens.length === 0) {
+    return (
+      <div className="vazio">
+        <div className="vazio-icone">🤝</div>
+        <div className="vazio-titulo">Nada compartilhado com você</div>
+        <p className="vazio-texto">Quando alguém compartilhar uma pasta ou um arquivo, ele aparece aqui.</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="tabela-envolvente">
+      <table className="tabela arq-tabela">
+        <thead>
+          <tr>
+            <th>Nome</th>
+            <th className="col-estreita">Compartilhado por</th>
+            <th className="col-estreita">Em</th>
+            <th className="col-estreita">Tamanho</th>
+            <th className="col-estreita" />
+          </tr>
+        </thead>
+        <tbody>
+          {itens.map((i) => i.tipo === 'pasta' ? (
+            <tr
+              key={`p-${i.pasta.id}`}
+              className={`linha-clicavel${selecao?.tipo === 'pasta' && selecao.pasta.id === i.pasta.id ? ' arq-linha-ativa' : ''}`}
+              onClick={() => aoAbrirPasta(i.pasta.id)}
+            >
+              <td>
+                <span className="arq-nome-celula">
+                  <ArquivoIcone tipo="pasta" size={17} corPasta={i.pasta.cor} emoji={i.pasta.emoji} />
+                  <span className="arq-nome">{i.pasta.nome}</span>
+                </span>
+              </td>
+              <td className="col-estreita texto-suave">{i.por}</td>
+              <td className="col-estreita texto-suave">{dataDocumento(i.em)}</td>
+              <td className="col-estreita texto-suave">
+                {i.pasta.arquivos} {i.pasta.arquivos === 1 ? 'arquivo' : 'arquivos'}
+              </td>
+              <td className="col-estreita">
+                <button
+                  className="btn-icone"
+                  onClick={(e) => { e.stopPropagation(); aoSelecionar({ tipo: 'pasta', pasta: i.pasta }); }}
+                  aria-label={`Detalhes de ${i.pasta.nome}`}
+                  title="Detalhes"
+                >
+                  <IconeMaisTres size={17} />
+                </button>
+              </td>
+            </tr>
+          ) : (
+            <tr
+              key={`d-${i.documento.id}`}
+              className={`linha-clicavel${selecao?.tipo === 'documento' && selecao.documento.id === i.documento.id ? ' arq-linha-ativa' : ''}`}
+              onClick={() => aoSelecionar({ tipo: 'documento', documento: i.documento })}
+              onDoubleClick={() => window.open(`/api/documentos/${i.documento.id}`, '_blank', 'noopener')}
+            >
+              <td>
+                <span className="arq-nome-celula">
+                  <ArquivoIcone tipo={tipoVisual(i.documento.nome, i.documento.tipo)} size={17} />
+                  <span className="arq-nome">{i.documento.nome}</span>
+                </span>
+              </td>
+              <td className="col-estreita texto-suave">{i.por}</td>
+              <td className="col-estreita texto-suave">{dataDocumento(i.em)}</td>
+              <td className="col-estreita texto-suave">{tamanhoDocumento(i.documento.tamanho)}</td>
+              <td className="col-estreita">
+                <button
+                  className="btn-icone"
+                  onClick={(e) => { e.stopPropagation(); aoSelecionar({ tipo: 'documento', documento: i.documento }); }}
+                  aria-label={`Detalhes de ${i.documento.nome}`}
+                  title="Detalhes"
                 >
                   <IconeMaisTres size={17} />
                 </button>

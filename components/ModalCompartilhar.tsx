@@ -9,9 +9,9 @@ import type { Notificar } from '@/lib/tipos';
 /**
  * Escolher com quem uma pasta ou um arquivo fica compartilhado.
  *
- * Serve para quem ainda não tem a área de documentos: a pessoa passa a ver só
- * o que recebeu, sem poder alterar. Quem já vê a área inteira aparece na lista
- * sem caixa de marcar — compartilhar não mudaria nada para ela.
+ * Quem ainda não tem a área de documentos passa a ver só o que recebeu, sem
+ * poder alterar. Quem já vê a área inteira não ganha acesso novo: o item
+ * aparece na aba "Compartilhados comigo" dela, como uma indicação.
  */
 export function ModalCompartilhar({
   alvo,
@@ -100,7 +100,7 @@ export function ModalCompartilhar({
     aoSalvar(quantos);
   }
 
-  const total = [...marcadas].filter((id) => pessoas?.some((p) => p.id === id && !p.acessoCompleto)).length;
+  const total = [...marcadas].filter((id) => pessoas?.some((p) => p.id === id)).length;
 
   return (
     <>
@@ -144,18 +144,17 @@ export function ModalCompartilhar({
                 return (
                   <li key={p.id}>
                     <button
-                      className={`drive-item${marcado && !p.acessoCompleto ? ' marcado' : ''}`}
-                      onClick={() => !p.acessoCompleto && alternar(p.id)}
-                      disabled={p.acessoCompleto}
+                      className={`drive-item${marcado ? ' marcado' : ''}`}
+                      onClick={() => alternar(p.id)}
                       aria-pressed={marcado}
                     >
-                      {!p.acessoCompleto && (
-                        <span className={`drive-caixa${marcado ? ' marcada' : ''}`} aria-hidden="true" />
-                      )}
+                      <span className={`drive-caixa${marcado ? ' marcada' : ''}`} aria-hidden="true" />
                       <Avatar nome={p.nome} avatar={p.avatar} tamanho="sm" />
                       <span className="drive-item-nome">{p.nome}</span>
                       {p.acessoCompleto && (
-                        <span className="drive-item-meta">Já vê todos os documentos</span>
+                        <span className="drive-item-meta" title="Já vê todos os documentos">
+                          Recebe em “Compartilhados comigo”
+                        </span>
                       )}
                     </button>
                   </li>

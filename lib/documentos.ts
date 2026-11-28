@@ -87,12 +87,20 @@ export type DocumentoUI = {
   compartilhadoCom: number;
 };
 
+/** Item da aba "Compartilhados comigo": o que foi compartilhado, por quem e quando. */
+export type CompartilhadoComigo =
+  | { tipo: 'pasta'; pasta: PastaUI; por: string; em: string }
+  | { tipo: 'documento'; documento: DocumentoUI; por: string; em: string };
+
 /** Pessoa na janela de compartilhar. */
 export type PessoaCompartilhavel = {
   id: string;
   nome: string;
   avatar: string | null;
-  /** Já vê a área inteira: compartilhar não muda nada para ela. */
+  /**
+   * Já vê a área inteira: o compartilhamento não muda o acesso dela, só faz
+   * o item aparecer na aba "Compartilhados comigo".
+   */
   acessoCompleto: boolean;
 };
 
