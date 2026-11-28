@@ -8,8 +8,10 @@
  * quem tem acesso ao Drive do cliente. Este script não precisa de credencial
  * do Google, e o mesmo comando serve qualquer que seja a forma de baixar.
  *
- * Funde por nome: se no destino já existir uma pasta com o mesmo nome (sem
- * diferença de caixa ou acento), o conteúdo entra nela em vez de duplicá-la.
+ * Funde por nome: se no destino já existir uma pasta com o mesmo nome, o
+ * conteúdo entra nela em vez de duplicá-la. A comparação ignora caixa, acento
+ * e a numeração da frente ("1. CLIENTES" encontra "CLIENTES"); pastas novas
+ * mantêm o nome original, com número e tudo.
  * Pode rodar de novo depois de uma interrupção: arquivo com mesmo nome e
  * tamanho na mesma pasta é pulado.
  *
@@ -20,7 +22,16 @@
  * Opções:
  *   --destino "GRUPO MSA/CONTABILIDADE"  pasta do Radar onde o conteúdo entra
  *                                        (padrão: GRUPO MSA)
+ *   --equivale "CONTTROLE INTERNO=CONTROLE INTERNO"
+ *                                        nome do Drive que deve encontrar outro
+ *                                        nome no Radar (pode repetir)
+ *   --ignorar "Trash"                    caminho, a partir da origem, que fica
+ *                                        de fora (pode repetir)
+ *   --criar-destino                      cria as pastas do destino que faltarem
  *   --aplicar                            grava de fato
+ *
+ * Os arquivos "<nome>-info.json" que o Google Takeout põe ao lado de cada
+ * item são metadados do Google, não documentos, e ficam de fora.
  *
  * As credenciais do R2 vêm do ambiente ou, na falta, do .env.local.
  */
@@ -48,9 +59,15 @@ function argumento(nome: string): string | null {
   return i >= 0 ? process.argv[i + 1] ?? null : null;
 }
 
+function argumentos(nome: string): string[] {
+  return process.argv.flatMap((a, i) => (a === `--${nome}` && process.argv[i + 1] ? [process.argv[i + 1]] : []));
+}
+
 const ORIGEM = argumento('origem');
 const DESTINO = argumento('destino') ?? 'GRUPO MSA';
 const APLICAR = process.argv.includes('--aplicar');
+const CRIAR_DESTINO = process.argv.includes('--criar-destino');
+const IGNORAR = argumentos('ignorar').map((c) => c.replace(/^\/+|\/+$/g, ''));
 
 /** Lê KEY=valor de um arquivo .env sem sobrescrever o que já está no ambiente. */
 function carregarEnv(arquivo: string) {
@@ -72,9 +89,42 @@ const prisma = new PrismaClient({ datasources: { db: { url: process.env.DATABASE
 
 /* ── Regras copiadas de lib/documentos.ts (scripts não resolvem o alias @/) ── */
 
-function mesmoNome(a: string, b: string): boolean {
-  const norm = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').trim().toLowerCase();
-  return norm(a) === norm(b);
+/** Caixa, acento e espaços repetidos não contam. */
+function basico(nome: string): string {
+  return nome.normalize('NFD').replace(/\p{M}/gu, '').replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
+/**
+ * Além do básico, ignora a numeração da frente ("01. PESSOA", "1 - ROTINA").
+ * Só numeração seguida de espaço e texto: "02.2023" é um nome, não um número
+ * de ordem, e precisa continuar diferente de "03.2023".
+ */
+function normalizar(nome: string): string {
+  return basico(nome).replace(/^\d{1,3}\s*[.\-)]\s+(?=\D)/, '');
+}
+
+/** "MODELO DE DOCUMENTOS=MODELOS DE DOCUMENTOS": o nome do Drive passa a valer como o do Radar. */
+const EQUIVALENCIAS = new Map(
+  argumentos('equivale').map((par) => {
+    const [de, para] = par.split('=');
+    return [normalizar(de ?? ''), normalizar(para ?? '')] as const;
+  }),
+);
+
+function chaveDeComparacao(nome: string): string {
+  const n = normalizar(nome);
+  return EQUIVALENCIAS.get(n) ?? n;
+}
+
+function encaixa(a: string, b: string): boolean {
+  return chaveDeComparacao(a) === chaveDeComparacao(b);
+}
+
+/** "x.pdf-info.json", "ALELO-info(1).json": metadados do Takeout para o item "x.pdf" / "ALELO". */
+function ehMetadadoTakeout(nome: string, irmaos: string[]): boolean {
+  const m = /^(.*)-info(\(\d+\))?\.json$/.exec(nome);
+  if (!m) return false;
+  return irmaos.some((i) => i !== nome && i.startsWith(m[1]));
 }
 
 const MIME: Record<string, string> = {
@@ -141,18 +191,44 @@ function conectarR2() {
 
 /* ── Leitura da pasta local ────────────────────────────────────────────── */
 
+/** Lê um "-info.json" do Takeout; null se não for um. */
+async function lerMetadado(caminho: string): Promise<{ title?: string; mime_type?: string } | null> {
+  try {
+    const dados = JSON.parse(await readFile(caminho, 'utf8'));
+    return dados && typeof dados === 'object' && 'mime_type' in dados ? dados : null;
+  } catch {
+    return null;
+  }
+}
+
 type Arquivo = { caminho: string; relativo: string; pastas: string[]; nome: string; tamanho: number; modificadoEm: Date };
 
 async function varrer(raiz: string) {
   const arquivos: Arquivo[] = [];
   const pastas: string[][] = [];
   const atalhos: string[] = [];
+  let metadados = 0;
+  let vazias = 0;
 
   async function entrar(dir: string, partes: string[]) {
     const itens = await readdir(dir, { withFileTypes: true });
+    const nomes = itens.map((i) => i.name);
     for (const item of itens.sort((a, b) => a.name.localeCompare(b.name))) {
       if (IGNORADOS.has(item.name) || item.name.startsWith('._')) continue;
+      if (IGNORAR.includes([...partes, item.name].join('/'))) continue;
+      if (item.isFile() && ehMetadadoTakeout(item.name, nomes)) { metadados++; continue; }
       const caminho = path.join(dir, item.name);
+      if (item.isFile() && /-info(\(\d+\))?\.json$/.test(item.name)) {
+        // Metadado sem o item ao lado: o Takeout não cria pastas vazias, só
+        // deixa o registro delas. Essas pastas são recriadas no Radar.
+        const meta = await lerMetadado(caminho);
+        if (meta?.mime_type === 'application/vnd.google-apps.folder' && meta.title) {
+          pastas.push([...partes, meta.title.replace(/[/\\]/g, '-')]);
+          vazias++;
+          continue;
+        }
+        if (meta?.mime_type) { metadados++; continue; }
+      }
       if (item.isDirectory()) {
         pastas.push([...partes, item.name]);
         await entrar(caminho, [...partes, item.name]);
@@ -172,7 +248,7 @@ async function varrer(raiz: string) {
   }
 
   await entrar(raiz, []);
-  return { arquivos, pastas, atalhos };
+  return { arquivos, pastas, atalhos, metadados, vazias };
 }
 
 /* ── Pastas no banco ───────────────────────────────────────────────────── */
@@ -192,13 +268,30 @@ async function main() {
   }
 
   const todas: No[] = await prisma.pasta.findMany({ select: { id: true, nome: true, paiId: true } });
+  /* A comparação solta (sem numeração, com equivalências) só vale contra o que
+   * já estava no Radar antes desta execução. Entre pastas vindas do próprio
+   * Drive, "1. ROTINA" e "2. ROTINA" são pastas diferentes. */
+  const preexistentes = new Set(todas.map((p) => p.id));
   const filhaDe = (paiId: string | null, nome: string) =>
-    todas.find((p) => p.paiId === paiId && mesmoNome(p.nome, nome)) ?? null;
+    todas.find((p) => p.paiId === paiId && basico(p.nome) === basico(nome))
+    ?? todas.find((p) => p.paiId === paiId && preexistentes.has(p.id) && encaixa(p.nome, nome))
+    ?? null;
 
   // O destino é um caminho de nomes a partir do primeiro nível.
   let destino: No | null = null;
   for (const parte of DESTINO.split('/').map((s) => s.trim()).filter(Boolean)) {
-    const prox = filhaDe(destino?.id ?? null, parte);
+    const paiAtual: string | null = (destino as No | null)?.id ?? null;
+    let prox = filhaDe(paiAtual, parte);
+    if (!prox && CRIAR_DESTINO) {
+      console.log(`A pasta de destino "${parte}" não existe e ${APLICAR ? 'foi criada' : 'será criada'}.`);
+      prox = APLICAR
+        ? await prisma.pasta.create({
+            data: { nome: parte, paiId: paiAtual, criadoPorNome: AUTOR },
+            select: { id: true, nome: true, paiId: true },
+          })
+        : { id: `novo:destino:${parte}`, nome: parte, paiId: paiAtual };
+      todas.push(prox);
+    }
     if (!prox) {
       console.error(`A pasta "${DESTINO}" não existe no Radar (parou em "${parte}").`);
       process.exitCode = 1;
@@ -213,7 +306,7 @@ async function main() {
   }
 
   console.log(`Lendo ${ORIGEM}…`);
-  const { arquivos, pastas, atalhos } = await varrer(ORIGEM);
+  const { arquivos, pastas, atalhos, metadados, vazias } = await varrer(ORIGEM);
   const grandes = arquivos.filter((a) => a.tamanho > MAXIMO_BYTES);
   const vazios = arquivos.filter((a) => a.tamanho === 0);
   const validos = arquivos.filter((a) => a.tamanho > 0 && a.tamanho <= MAXIMO_BYTES);
@@ -221,12 +314,22 @@ async function main() {
   /* Resolve (ou planeja) cada pasta. No ensaio, as novas ganham ids provisórios. */
   const idPorCaminho = new Map<string, string>([['', destino.id]]);
   let novasPastas = 0;
+  const encaixes: string[] = [];
+  /** Quais pastas do Drive caíram em cada pasta do Radar — duas na mesma é sinal de atenção. */
+  const origensPorPasta = new Map<string, string[]>();
   for (const partes of pastas) {
     const chave = partes.join('/');
     const paiId = idPorCaminho.get(partes.slice(0, -1).join('/'))!;
     const nome = partes.at(-1)!.normalize('NFC').trim();
     const existente = filhaDe(paiId, nome);
-    if (existente) { idPorCaminho.set(chave, existente.id); continue; }
+    if (existente) {
+      idPorCaminho.set(chave, existente.id);
+      origensPorPasta.set(existente.id, [...(origensPorPasta.get(existente.id) ?? []), chave]);
+      if (existente.nome !== nome && !existente.id.startsWith('novo:')) {
+        encaixes.push(`${chave}  →  ${existente.nome}`);
+      }
+      continue;
+    }
 
     novasPastas++;
     const nova: No = APLICAR
@@ -257,7 +360,18 @@ async function main() {
   console.log('');
   console.log(`Destino no Radar:   ${DESTINO}`);
   console.log(`Pastas encontradas: ${pastas.length} (${novasPastas} novas, as outras já existem e são reaproveitadas)`);
+  console.log(`  das quais vazias no Drive (recriadas a partir dos metadados): ${vazias}`);
+  if (encaixes.length) {
+    console.log(`Encaixes com nome diferente (pasta do Drive → pasta que já existe no Radar):`);
+    for (const e of encaixes) console.log(`    ${e}`);
+  }
+  const juntadas = [...origensPorPasta.values()].filter((l) => l.length > 1);
+  if (juntadas.length) {
+    console.log('ATENÇÃO — pastas diferentes do Drive que vão se juntar numa só:');
+    for (const l of juntadas) console.log(`    ${l.join('  +  ')}`);
+  }
   console.log(`Arquivos:           ${arquivos.length}`);
+  console.log(`  metadados do Takeout ignorados: ${metadados}`);
   console.log(`  a enviar:         ${pendentes.length} (${legivel(bytesPendentes)})`);
   console.log(`  já no Radar:      ${validos.length - pendentes.length}`);
   if (vazios.length) console.log(`  vazios (pulados): ${vazios.length}`);
