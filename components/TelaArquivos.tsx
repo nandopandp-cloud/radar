@@ -22,7 +22,8 @@ import {
   ehLixoDeSistema, lerArrastados, lerSelecao, type Envio, type ItemEnvio,
 } from '@/lib/envio-pastas';
 import {
-  ehAtalhoDoGoogle, entrarNoGoogle, escolherNoDrive, googleConfigurado, idDoAtalho, idsEmLinks,
+  acharPeloNome, ehAtalhoDoGoogle, entrarNoGoogle, escolherNoDrive, googleConfigurado, idDoAtalho,
+  idsEmLinks,
   montarEnvio, seletorConfigurado,
 } from '@/lib/google-drive';
 import { LogoDrive } from '@/components/LogoDrive';
@@ -579,8 +580,21 @@ export function TelaArquivos({ notificar, sessaoId }: { notificar: Notificar; se
         try {
           const acesso = await entrarNoGoogle();
           for (const a of atalhos) {
-            const id = await idDoAtalho(await a.obter());
-            if (!id) { problemas.push(`"${a.nome}": atalho do Google ilegível`); continue; }
+            // Lê o id de dentro do atalho; se o app do Drive bloquear a leitura,
+            // procura o documento pelo nome.
+            let id = await idDoAtalho(await a.obter().catch(() => new File([], a.nome)));
+            if (!id) {
+              const achado = await acharPeloNome(acesso, a.nome, a.pastas.at(-1));
+              if (achado?.aviso) problemas.push(achado.aviso);
+              id = achado?.id ?? null;
+            }
+            if (!id) {
+              problemas.push(
+                `"${a.nome}": não achei esse documento no seu Google Drive — `
+                + 'use "Importar do Google Drive" ou arraste da aba do Drive',
+              );
+              continue;
+            }
             const { envio: doDrive, problemas: p } = await montarEnvio(acesso, [{ id }]);
             problemas.push(...p);
             itens.push(...doDrive.itens.map((i) => ({ ...i, pastas: a.pastas })));

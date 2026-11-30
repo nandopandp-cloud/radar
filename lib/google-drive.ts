@@ -297,6 +297,56 @@ export function idsEmLinks(texto: string): string[] {
   return [...ids];
 }
 
+/** Tipo do Google que cada atalho do app de computador representa. */
+const TIPO_DO_ATALHO: Record<string, string> = {
+  gdoc: 'application/vnd.google-apps.document',
+  gsheet: 'application/vnd.google-apps.spreadsheet',
+  gslides: 'application/vnd.google-apps.presentation',
+  gdraw: 'application/vnd.google-apps.drawing',
+};
+
+/**
+ * Acha no Drive o documento de um atalho que não pôde ser lido — o "Google
+ * Drive para computador" no Windows costuma bloquear a leitura dos .gdoc pelo
+ * navegador. O nome do atalho é o título do documento e a extensão diz o
+ * tipo. Com vários de mesmo nome, desempata pela pasta onde o atalho estava;
+ * se ainda empatar, fica com o modificado mais recentemente e avisa.
+ */
+export async function acharPeloNome(
+  acesso: string,
+  nomeDoAtalho: string,
+  pastaDoAtalho: string | undefined,
+): Promise<{ id: string; aviso?: string } | null> {
+  const ext = nomeDoAtalho.split('.').pop()?.toLowerCase() ?? '';
+  const tipo = TIPO_DO_ATALHO[ext];
+  if (!tipo) return null;
+  const titulo = nomeDoAtalho.slice(0, -(ext.length + 1));
+  const literal = titulo.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+  const q = encodeURIComponent(`name = '${literal}' and mimeType = '${tipo}' and trashed = false`);
+  const res = await api(
+    acesso,
+    `/files?q=${q}&fields=files(id,parents,modifiedTime)&orderBy=modifiedTime desc&pageSize=20`
+      + '&supportsAllDrives=true&includeItemsFromAllDrives=true&corpora=allDrives',
+  );
+  if (!res.ok) return null;
+  const { files } = (await res.json()) as { files: { id: string; parents?: string[] }[] };
+  if (files.length === 0) return null;
+  if (files.length === 1) return { id: files[0].id };
+
+  if (pastaDoAtalho) {
+    const naPasta = [];
+    for (const f of files) {
+      const pai = f.parents?.[0] ? await meta(acesso, f.parents[0]) : null;
+      if (pai && pai.name === pastaDoAtalho) naPasta.push(f);
+    }
+    if (naPasta.length === 1) return { id: naPasta[0].id };
+  }
+  return {
+    id: files[0].id,
+    aviso: `"${titulo}": havia ${files.length} documentos com esse nome no Drive; veio o alterado por último`,
+  };
+}
+
 /**
  * O id do documento dentro de um atalho .gdoc/.gsheet do app de computador.
  * O atalho é um JSON pequeno com "doc_id" ou com a URL do documento.
