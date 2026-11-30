@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { validarNomePasta } from '@/lib/documentos';
+import { mesmoNome, validarNomePasta } from '@/lib/documentos';
 import {
   acessoADocumentos, listarPastas, negado, nomeOcupado, paraUI, podeEditarDentro, SELECT_DOCUMENTO,
 } from '@/lib/documentos-servidor';
@@ -72,6 +72,12 @@ export async function POST(req: Request) {
     return NextResponse.json({ erro: 'A pasta onde você quer criar não existe mais.' }, { status: 404 });
   }
   if (await nomeOcupado(paiId, nome)) {
+    // Envio de pasta inteira: a subpasta que já existe com esse nome é aproveitada.
+    if (corpo?.reutilizar === true) {
+      const irmas = await prisma.pasta.findMany({ where: { paiId }, select: { id: true, nome: true } });
+      const existente = irmas.find((p) => mesmoNome(p.nome, nome));
+      if (existente) return NextResponse.json({ id: existente.id, reaproveitada: true });
+    }
     return NextResponse.json({ erro: `Já existe uma pasta "${nome}" aqui.` }, { status: 409 });
   }
 

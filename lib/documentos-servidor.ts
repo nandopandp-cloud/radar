@@ -270,7 +270,6 @@ export async function confirmarDocumentos(lista: unknown[], usuarioId: string): 
     if (tamanho === null) {
       return { ok: false, erro: `"${entradas[i].nome}" não chegou ao armazenamento. Envie de novo.` };
     }
-    if (tamanho === 0) return { ok: false, erro: `"${entradas[i].nome}" está vazio.` };
     if (tamanho > TAMANHO_MAXIMO_DOCUMENTO) {
       await apagarDoBucket(entradas[i].chave);
       return { ok: false, erro: `Cada arquivo pode ter no máximo ${TAMANHO_MAXIMO_DOCUMENTO_TEXTO}.` };

@@ -10,7 +10,7 @@ import { PermissoesDocumentos } from '@/components/PermissoesDocumentos';
 import { useDialogo } from '@/components/Dialogo';
 import {
   IconeBaixo, IconeBusca, IconeDireita, IconeEnviar, IconeEquipe, IconeGrade, IconeLista,
-  IconeMais, IconeMaisTres, IconePaleta, IconeRelogio,
+  IconeMais, IconeMaisTres, IconePaleta, IconePasta, IconeRelogio,
 } from '@/components/icones';
 import {
   dataDocumento, MAXIMO_POR_ENVIO, tamanhoDocumento, TAMANHO_MAXIMO_DOCUMENTO,
@@ -18,6 +18,9 @@ import {
   type DocumentoUI, type ModoDocumentos, type PastaUI,
 } from '@/lib/documentos';
 import type { Notificar } from '@/lib/tipos';
+import {
+  ehLixoDeSistema, lerArrastados, lerSelecao, type Envio, type ItemEnvio,
+} from '@/lib/envio-pastas';
 
 type Aba = 'pastas' | 'recentes' | 'compartilhados' | 'permissoes';
 
@@ -73,6 +76,12 @@ export function TelaArquivos({ notificar, sessaoId }: { notificar: Notificar; se
   /** Pasta sob o cursor durante o arraste, para destacá-la. Null = raiz. */
   const [alvoArraste, setAlvoArraste] = useState<string | null | undefined>(undefined);
   const entradaArquivo = useRef<HTMLInputElement>(null);
+  const entradaPasta = useRef<HTMLInputElement>(null);
+  /* "Enviar pasta": o atributo não existe nos tipos do React, então vai pelo DOM. */
+  useEffect(() => {
+    entradaPasta.current?.setAttribute('webkitdirectory', '');
+    entradaPasta.current?.setAttribute('directory', '');
+  }, [modo]);
 
   const completo = modo === 'completo';
 
@@ -523,74 +532,139 @@ export function TelaArquivos({ notificar, sessaoId }: { notificar: Notificar; se
     };
   }
 
-  async function enviar(arquivos: File[]) {
+  /**
+   * Envia arquivos — soltos ou pastas inteiras — para a pasta aberta.
+   *
+   * Pastas são recriadas com a mesma estrutura (as que já existem com o mesmo
+   * nome são aproveitadas). Um item problemático não derruba o resto: ele é
+   * pulado e aparece no aviso final. Arquivos de 0 bytes são aceitos.
+   */
+  async function enviar(entrada: Envio) {
     if (!pastaAtual) {
       notificar('Abra uma pasta para enviar arquivos para ela.', 'info');
       return;
     }
-    if (arquivos.length === 0) return;
-    if (arquivos.length > MAXIMO_POR_ENVIO) {
-      notificar(`Envie no máximo ${MAXIMO_POR_ENVIO} arquivos por vez.`, 'erro');
-      return;
-    }
-    const grande = arquivos.find((a) => a.size > TAMANHO_MAXIMO_DOCUMENTO);
-    if (grande) {
-      notificar(`"${grande.name}" passa de ${TAMANHO_MAXIMO_DOCUMENTO_TEXTO}.`, 'erro');
-      return;
-    }
-    const vazio = arquivos.find((a) => a.size === 0);
-    if (vazio) { notificar(`"${vazio.name}" está vazio.`, 'erro'); return; }
-
     const destino = pastaAtual;
-    setEnvio({ feitos: 0, total: arquivos.length });
+    const problemas: string[] = [];
+    const itens = entrada.itens.filter((i) => {
+      if (ehLixoDeSistema(i.arquivo.name)) return false;
+      if (i.arquivo.size > TAMANHO_MAXIMO_DOCUMENTO) {
+        problemas.push(`"${i.arquivo.name}" passa de ${TAMANHO_MAXIMO_DOCUMENTO_TEXTO}`);
+        return false;
+      }
+      return true;
+    });
+
+    // Todas as pastas a garantir, inclusive as intermediárias, do raso ao fundo.
+    const caminhos = new Map<string, string[]>();
+    for (const c of [...entrada.pastas, ...itens.map((i) => i.pastas)]) {
+      for (let n = 1; n <= c.length; n++) caminhos.set(c.slice(0, n).join('/'), c.slice(0, n));
+    }
+    const ordenados = [...caminhos.values()].sort((a, b) => a.length - b.length);
+
+    if (itens.length === 0 && ordenados.length === 0) {
+      if (problemas.length) notificar(`Nada foi enviado: ${problemas.join('; ')}.`, 'erro');
+      return;
+    }
+
+    setEnvio({ feitos: 0, total: itens.length });
+    let enviados = 0;
+    let criadas = 0;
     try {
-      const res = await fetch('/api/documentos/envio', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ arquivos: arquivos.map((a) => ({ nome: a.name, tamanho: a.size })) }),
-      });
-      const links: { chave: string; url: string }[] | { erro?: string } = await res.json();
-      if (!res.ok || !Array.isArray(links)) {
-        throw new Error((links as { erro?: string }).erro ?? 'Não foi possível preparar o envio.');
+      // 1. As pastas, uma a uma: cada filha precisa do id da mãe.
+      const idDe = new Map<string, string>([['', destino]]);
+      for (const c of ordenados) {
+        const pai = idDe.get(c.slice(0, -1).join('/'));
+        if (!pai) continue; // a mãe falhou; o aviso dela já basta
+        const res = await fetch('/api/documentos/pastas', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ nome: c.at(-1), paiId: pai, reutilizar: true }),
+        });
+        const dados = await res.json().catch(() => null);
+        if (!res.ok || !dados?.id) {
+          problemas.push(`pasta "${c.join('/')}": ${dados?.erro ?? 'não foi criada'}`);
+          continue;
+        }
+        idDe.set(c.join('/'), dados.id);
+        if (!dados.reaproveitada) criadas++;
       }
 
-      // Sobe em lotes pequenos: dezenas de PUTs de uma vez travam a conexão.
-      let proximo = 0;
-      const enviarProximo = async (): Promise<void> => {
-        const i = proximo++;
-        if (i >= arquivos.length) return;
-        const r = await fetch(links[i].url, { method: 'PUT', body: arquivos[i] }).catch(() => null);
-        if (!r?.ok) throw new Error(`Não foi possível enviar "${arquivos[i].name}". Tente de novo.`);
-        setEnvio((e) => e && { ...e, feitos: e.feitos + 1 });
-        return enviarProximo();
-      };
-      await Promise.all(
-        Array.from({ length: Math.min(ENVIOS_SIMULTANEOS, arquivos.length) }, enviarProximo),
-      );
+      // 2. Os arquivos, agrupados pela pasta de destino, em partes de até 50.
+      const porPasta = new Map<string, ItemEnvio[]>();
+      for (const i of itens) {
+        const pastaId = idDe.get(i.pastas.join('/'));
+        if (!pastaId) {
+          problemas.push(`"${i.arquivo.name}" ficou sem pasta`);
+          continue;
+        }
+        porPasta.set(pastaId, [...(porPasta.get(pastaId) ?? []), i]);
+      }
 
-      const registro = await fetch('/api/documentos', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          pastaId: destino,
-          arquivos: arquivos.map((a, i) => ({ chave: links[i].chave, nome: a.name, tipo: a.type })),
-        }),
-      });
-      const dados = await registro.json().catch(() => null);
-      if (!registro.ok) throw new Error(dados?.erro ?? 'Não foi possível registrar os arquivos.');
+      for (const [pastaId, lista] of porPasta) {
+        for (let k = 0; k < lista.length; k += MAXIMO_POR_ENVIO) {
+          const parte = lista.slice(k, k + MAXIMO_POR_ENVIO).map((i) => i.arquivo);
+          const res = await fetch('/api/documentos/envio', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ arquivos: parte.map((a) => ({ nome: a.name, tamanho: a.size })) }),
+          });
+          const links: { chave: string; url: string }[] | { erro?: string } = await res.json().catch(() => ({}));
+          if (!res.ok || !Array.isArray(links)) {
+            problemas.push(`${parte.length} arquivo(s): ${(links as { erro?: string }).erro ?? 'envio recusado'}`);
+            setEnvio((e) => e && { ...e, feitos: e.feitos + parte.length });
+            continue;
+          }
 
-      notificar(
-        arquivos.length === 1
-          ? `"${arquivos[0].name}" enviado.`
-          : `${arquivos.length} arquivos enviados.`,
-        'ok',
-      );
-      await Promise.all([carregarPastas(), carregarDocumentos()]);
+          // Sobe em lotes pequenos: dezenas de PUTs de uma vez travam a conexão.
+          const subiu: boolean[] = new Array(parte.length).fill(false);
+          let proximo = 0;
+          const enviarProximo = async (): Promise<void> => {
+            const i = proximo++;
+            if (i >= parte.length) return;
+            const r = await fetch(links[i].url, { method: 'PUT', body: parte[i] }).catch(() => null);
+            if (r?.ok) subiu[i] = true;
+            else problemas.push(`"${parte[i].name}" não subiu`);
+            setEnvio((e) => e && { ...e, feitos: e.feitos + 1 });
+            return enviarProximo();
+          };
+          await Promise.all(
+            Array.from({ length: Math.min(ENVIOS_SIMULTANEOS, parte.length) }, enviarProximo),
+          );
+
+          const registrar = parte.flatMap((a, i) => (subiu[i]
+            ? [{ chave: links[i].chave, nome: a.name, tipo: a.type }] : []));
+          if (registrar.length === 0) continue;
+          const registro = await fetch('/api/documentos', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ pastaId, arquivos: registrar }),
+          });
+          const dados = await registro.json().catch(() => null);
+          if (!registro.ok) {
+            problemas.push(`${registrar.length} arquivo(s): ${dados?.erro ?? 'não foram registrados'}`);
+            continue;
+          }
+          enviados += registrar.length;
+        }
+      }
     } catch (e) {
-      notificar(e instanceof Error ? e.message : 'Falha no envio.', 'erro');
+      problemas.push(e instanceof Error ? e.message : 'falha inesperada');
     } finally {
       setEnvio(null);
     }
+
+    const feito = [
+      enviados > 0 ? `${enviados} ${enviados === 1 ? 'arquivo enviado' : 'arquivos enviados'}` : '',
+      criadas > 0 ? `${criadas} ${criadas === 1 ? 'pasta criada' : 'pastas criadas'}` : '',
+    ].filter(Boolean).join(' e ');
+    if (problemas.length === 0) {
+      notificar(`${feito || 'Nada novo para enviar'}.`, 'ok');
+    } else {
+      const lista = problemas.slice(0, 3).join('; ') + (problemas.length > 3 ? ` e mais ${problemas.length - 3}` : '');
+      notificar(`${feito ? `${feito}. ` : ''}Não foi possível: ${lista}.`, 'erro');
+    }
+    await Promise.all([carregarPastas(), carregarDocumentos()]);
   }
 
   const edita = completo || podeEditarAlgo;
@@ -700,15 +774,36 @@ export function TelaArquivos({ notificar, sessaoId }: { notificar: Notificar; se
               <IconeEnviar size={17} />
               {envio ? `Enviando ${envio.feitos} de ${envio.total}…` : 'Enviar arquivos'}
             </button>
+            <button
+              className="btn btn-secundario"
+              onClick={() => entradaPasta.current?.click()}
+              disabled={!podeEnviar || envio !== null}
+              title={podeEnviar
+                ? 'Envia uma pasta do computador com tudo o que há dentro (também dá para arrastar)'
+                : 'Abra uma pasta para enviar arquivos para ela'}
+            >
+              <IconePasta size={17} /> Enviar pasta
+            </button>
             <input
               ref={entradaArquivo}
               type="file"
               multiple
               hidden
               onChange={(e) => {
-                const lista = Array.from(e.target.files ?? []);
+                const escolhidos = lerSelecao(e.target.files ?? []);
                 e.target.value = '';
-                void enviar(lista);
+                void enviar(escolhidos);
+              }}
+            />
+            <input
+              ref={entradaPasta}
+              type="file"
+              multiple
+              hidden
+              onChange={(e) => {
+                const escolhidos = lerSelecao(e.target.files ?? []);
+                e.target.value = '';
+                void enviar(escolhidos);
               }}
             />
           </>
@@ -825,10 +920,16 @@ export function TelaArquivos({ notificar, sessaoId }: { notificar: Notificar; se
             if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setArrastando(false);
           }}
           onDrop={(e) => {
-            if (!podeEnviar) return;
+            if (!podeEnviar || !e.dataTransfer.types.includes('Files')) return;
             e.preventDefault();
             setArrastando(false);
-            void enviar(Array.from(e.dataTransfer.files));
+            if (envio) {
+              notificar('Espere o envio atual terminar.', 'info');
+              return;
+            }
+            // Lido aqui, antes de qualquer await: depois o navegador esvazia o dataTransfer.
+            const lendo = lerArrastados(e.dataTransfer);
+            void lendo.then(enviar).catch(() => notificar('Não foi possível ler o que foi arrastado.', 'erro'));
           }}
         >
           {buscando ? (

@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { ehTipoPerigoso, limparNome } from '@/lib/anexos';
+import { disposicaoComNome, ehTipoPerigoso, limparNome } from '@/lib/anexos';
 import {
   acessoADocumentos, apagarSeSemUso, enxergaDocumento, negado, podeEditarDentro,
 } from '@/lib/documentos-servidor';
@@ -37,7 +37,7 @@ export async function GET(req: Request, { params }: Ctx) {
 
   const url = await linkDeLeitura(doc.chave, {
     tipo: perigoso ? 'application/octet-stream' : doc.tipo,
-    disposicao: `${disposicao}; filename*=UTF-8''${encodeURIComponent(doc.nome)}`,
+    disposicao: disposicaoComNome(disposicao, doc.nome),
   });
   const resposta = NextResponse.redirect(url, 302);
   resposta.headers.set('cache-control', 'private, no-store');

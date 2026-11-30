@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { acessoADemanda } from '@/lib/acesso';
-import { ehTipoPerigoso } from '@/lib/anexos';
+import { disposicaoComNome, ehTipoPerigoso } from '@/lib/anexos';
 import { apagarSeOrfao } from '@/lib/anexos-servidor';
 import { linkDeLeitura } from '@/lib/r2';
 
@@ -34,7 +34,7 @@ export async function GET(req: Request, { params }: Ctx) {
   const url = await linkDeLeitura(anexo.chave, {
     tipo: perigoso ? 'application/octet-stream' : anexo.tipo,
     // RFC 5987: o nome pode ter acento, que não cabe no cabeçalho em latin-1.
-    disposicao: `${disposicao}; filename*=UTF-8''${encodeURIComponent(anexo.nome)}`,
+    disposicao: disposicaoComNome(disposicao, anexo.nome),
   });
 
   const resposta = NextResponse.redirect(url, 302);

@@ -36,8 +36,10 @@ export async function POST(req: Request) {
   for (const a of arquivos) {
     const tamanho = Number(a?.tamanho);
     const nome = typeof a?.nome === 'string' ? a.nome : 'arquivo';
-    if (!Number.isInteger(tamanho) || tamanho <= 0) {
-      return NextResponse.json({ erro: `"${nome}" está vazio.` }, { status: 400 });
+    // Arquivo de 0 bytes é válido: a área é o repositório da MSA, e qualquer
+    // arquivo pode ser guardado.
+    if (!Number.isInteger(tamanho) || tamanho < 0) {
+      return NextResponse.json({ erro: `Tamanho inválido em "${nome}".` }, { status: 400 });
     }
     if (tamanho > TAMANHO_MAXIMO_DOCUMENTO) {
       return NextResponse.json(
