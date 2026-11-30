@@ -311,8 +311,9 @@ async function main() {
   console.log(`Lendo ${ORIGEM}…`);
   const { arquivos, pastas, atalhos, metadados, vazias } = await varrer(ORIGEM);
   const grandes = arquivos.filter((a) => a.tamanho > MAXIMO_BYTES);
+  // Arquivos de 0 bytes também entram: a área é o repositório da MSA.
   const vazios = arquivos.filter((a) => a.tamanho === 0);
-  const validos = arquivos.filter((a) => a.tamanho > 0 && a.tamanho <= MAXIMO_BYTES);
+  const validos = arquivos.filter((a) => a.tamanho <= MAXIMO_BYTES);
 
   /* Resolve (ou planeja) cada pasta. No ensaio, as novas ganham ids provisórios. */
   const idPorCaminho = new Map<string, string>([['', destino.id]]);
@@ -377,7 +378,7 @@ async function main() {
   console.log(`  metadados do Takeout ignorados: ${metadados}`);
   console.log(`  a enviar:         ${pendentes.length} (${legivel(bytesPendentes)})`);
   console.log(`  já no Radar:      ${validos.length - pendentes.length}`);
-  if (vazios.length) console.log(`  vazios (pulados): ${vazios.length}`);
+  if (vazios.length) console.log(`  vazios (0 bytes, entram também): ${vazios.length}`);
   if (grandes.length) {
     console.log(`  acima de 2 GB (pulados, tratar à parte): ${grandes.length}`);
     for (const g of grandes) console.log(`    - ${g.relativo} (${legivel(g.tamanho)})`);
