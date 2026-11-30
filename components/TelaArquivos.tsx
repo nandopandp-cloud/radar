@@ -21,6 +21,11 @@ import type { Notificar } from '@/lib/tipos';
 import {
   ehLixoDeSistema, lerArrastados, lerSelecao, type Envio, type ItemEnvio,
 } from '@/lib/envio-pastas';
+import {
+  ehAtalhoDoGoogle, entrarNoGoogle, escolherNoDrive, googleConfigurado, idDoAtalho, idsEmLinks,
+  montarEnvio,
+} from '@/lib/google-drive';
+import { LogoDrive } from '@/components/LogoDrive';
 
 type Aba = 'pastas' | 'recentes' | 'compartilhados' | 'permissoes';
 
@@ -61,6 +66,8 @@ export function TelaArquivos({ notificar, sessaoId }: { notificar: Notificar; se
   const [emGrade, setEmGrade] = useState(false);
   const [abertas, setAbertas] = useState<Set<string>>(new Set());
   const [envio, setEnvio] = useState<{ feitos: number; total: number } | null>(null);
+  /** Lendo as pastas escolhidas no Google Drive: quantos arquivos já achou. */
+  const [lendoDrive, setLendoDrive] = useState<number | null>(null);
   const [arrastando, setArrastando] = useState(false);
   const [compartilhando, setCompartilhando] = useState<Selecao | null>(null);
   /** Quantos itens foram compartilhados com a pessoa; zero esconde a aba. */
@@ -533,27 +540,56 @@ export function TelaArquivos({ notificar, sessaoId }: { notificar: Notificar; se
   }
 
   /**
-   * Envia arquivos — soltos ou pastas inteiras — para a pasta aberta.
+   * Envia arquivos — soltos, pastas inteiras ou vindos do Google Drive — para
+   * a pasta aberta.
    *
    * Pastas são recriadas com a mesma estrutura (as que já existem com o mesmo
    * nome são aproveitadas). Um item problemático não derruba o resto: ele é
-   * pulado e aparece no aviso final. Arquivos de 0 bytes são aceitos.
+   * pulado e aparece no aviso final. Arquivos de 0 bytes são aceitos. Atalhos
+   * .gdoc/.gsheet do Google Drive para computador viram o documento de verdade,
+   * baixado do Google.
    */
-  async function enviar(entrada: Envio) {
+  async function enviar(entrada: Envio, problemasAntes: string[] = []) {
     if (!pastaAtual) {
       notificar('Abra uma pasta para enviar arquivos para ela.', 'info');
       return;
     }
     const destino = pastaAtual;
-    const problemas: string[] = [];
-    const itens = entrada.itens.filter((i) => {
-      if (ehLixoDeSistema(i.arquivo.name)) return false;
-      if (i.arquivo.size > TAMANHO_MAXIMO_DOCUMENTO) {
-        problemas.push(`"${i.arquivo.name}" passa de ${TAMANHO_MAXIMO_DOCUMENTO_TEXTO}`);
+    const problemas = [...problemasAntes];
+    let itens = entrada.itens.filter((i) => {
+      if (ehLixoDeSistema(i.nome)) return false;
+      if (i.tamanho !== null && i.tamanho > TAMANHO_MAXIMO_DOCUMENTO) {
+        problemas.push(`"${i.nome}" passa de ${TAMANHO_MAXIMO_DOCUMENTO_TEXTO}`);
         return false;
       }
       return true;
     });
+
+    // Atalhos do Google Drive para computador: não têm o conteúdo, só apontam
+    // para o documento online. Troca cada um pelo documento, baixado do Google.
+    const atalhos = itens.filter((i) => ehAtalhoDoGoogle(i.nome));
+    if (atalhos.length > 0) {
+      itens = itens.filter((i) => !ehAtalhoDoGoogle(i.nome));
+      if (!googleConfigurado) {
+        problemas.push(
+          `${atalhos.length} atalho(s) do Google Docs (${atalhos.slice(0, 2).map((a) => `"${a.nome}"`).join(', ')}) — `
+          + 'abra no Drive e use Arquivo › Fazer download, ou peça para ativarem a importação do Google Drive',
+        );
+      } else {
+        try {
+          const acesso = await entrarNoGoogle();
+          for (const a of atalhos) {
+            const id = await idDoAtalho(await a.obter());
+            if (!id) { problemas.push(`"${a.nome}": atalho do Google ilegível`); continue; }
+            const { envio: doDrive, problemas: p } = await montarEnvio(acesso, [{ id }]);
+            problemas.push(...p);
+            itens.push(...doDrive.itens.map((i) => ({ ...i, pastas: a.pastas })));
+          }
+        } catch (e) {
+          problemas.push(e instanceof Error ? e.message : 'não foi possível falar com o Google');
+        }
+      }
+    }
 
     // Todas as pastas a garantir, inclusive as intermediárias, do raso ao fundo.
     const caminhos = new Map<string, string[]>();
@@ -563,7 +599,7 @@ export function TelaArquivos({ notificar, sessaoId }: { notificar: Notificar; se
     const ordenados = [...caminhos.values()].sort((a, b) => a.length - b.length);
 
     if (itens.length === 0 && ordenados.length === 0) {
-      if (problemas.length) notificar(`Nada foi enviado: ${problemas.join('; ')}.`, 'erro');
+      if (problemas.length) notificar(`Nada foi enviado: ${problemas.slice(0, 3).join('; ')}.`, 'erro');
       return;
     }
 
@@ -595,15 +631,44 @@ export function TelaArquivos({ notificar, sessaoId }: { notificar: Notificar; se
       for (const i of itens) {
         const pastaId = idDe.get(i.pastas.join('/'));
         if (!pastaId) {
-          problemas.push(`"${i.arquivo.name}" ficou sem pasta`);
+          problemas.push(`"${i.nome}" ficou sem pasta`);
           continue;
         }
         porPasta.set(pastaId, [...(porPasta.get(pastaId) ?? []), i]);
       }
 
+      /** Roda `tarefa` sobre a lista com poucas de cada vez em paralelo. */
+      const emLotes = async <T,>(lista: T[], tarefa: (x: T, i: number) => Promise<void>) => {
+        let proximo = 0;
+        const trabalhar = async (): Promise<void> => {
+          const i = proximo++;
+          if (i >= lista.length) return;
+          await tarefa(lista[i], i);
+          return trabalhar();
+        };
+        await Promise.all(Array.from({ length: Math.min(ENVIOS_SIMULTANEOS, lista.length) }, trabalhar));
+      };
+
       for (const [pastaId, lista] of porPasta) {
         for (let k = 0; k < lista.length; k += MAXIMO_POR_ENVIO) {
-          const parte = lista.slice(k, k + MAXIMO_POR_ENVIO).map((i) => i.arquivo);
+          // Obtém os arquivos desta parte (do Drive, é aqui que baixa).
+          const obtidos: (File | null)[] = new Array(Math.min(MAXIMO_POR_ENVIO, lista.length - k)).fill(null);
+          await emLotes(lista.slice(k, k + MAXIMO_POR_ENVIO), async (item, i) => {
+            try {
+              const arquivo = await item.obter();
+              if (arquivo.size > TAMANHO_MAXIMO_DOCUMENTO) {
+                problemas.push(`"${item.nome}" passa de ${TAMANHO_MAXIMO_DOCUMENTO_TEXTO}`);
+              } else {
+                obtidos[i] = arquivo;
+              }
+            } catch (e) {
+              problemas.push(e instanceof Error ? e.message : `"${item.nome}" não pôde ser lido`);
+            }
+            if (!obtidos[i]) setEnvio((e) => e && { ...e, feitos: e.feitos + 1 });
+          });
+          const parte = obtidos.filter((a): a is File => a !== null);
+          if (parte.length === 0) continue;
+
           const res = await fetch('/api/documentos/envio', {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
@@ -618,19 +683,12 @@ export function TelaArquivos({ notificar, sessaoId }: { notificar: Notificar; se
 
           // Sobe em lotes pequenos: dezenas de PUTs de uma vez travam a conexão.
           const subiu: boolean[] = new Array(parte.length).fill(false);
-          let proximo = 0;
-          const enviarProximo = async (): Promise<void> => {
-            const i = proximo++;
-            if (i >= parte.length) return;
-            const r = await fetch(links[i].url, { method: 'PUT', body: parte[i] }).catch(() => null);
+          await emLotes(parte, async (arquivo, i) => {
+            const r = await fetch(links[i].url, { method: 'PUT', body: arquivo }).catch(() => null);
             if (r?.ok) subiu[i] = true;
-            else problemas.push(`"${parte[i].name}" não subiu`);
+            else problemas.push(`"${arquivo.name}" não subiu`);
             setEnvio((e) => e && { ...e, feitos: e.feitos + 1 });
-            return enviarProximo();
-          };
-          await Promise.all(
-            Array.from({ length: Math.min(ENVIOS_SIMULTANEOS, parte.length) }, enviarProximo),
-          );
+          });
 
           const registrar = parte.flatMap((a, i) => (subiu[i]
             ? [{ chave: links[i].chave, nome: a.name, tipo: a.type }] : []));
@@ -665,6 +723,38 @@ export function TelaArquivos({ notificar, sessaoId }: { notificar: Notificar; se
       notificar(`${feito ? `${feito}. ` : ''}Não foi possível: ${lista}.`, 'erro');
     }
     await Promise.all([carregarPastas(), carregarDocumentos()]);
+  }
+
+  /**
+   * Traz do Google Drive: login no Google, seletor do Google, e o que foi
+   * escolhido (arquivos ou pastas inteiras) entra na pasta aberta.
+   * `ids` pula o seletor — usado quando links do Drive são arrastados.
+   */
+  async function importarDoDrive(ids?: string[]) {
+    if (!pastaAtual) {
+      notificar('Abra uma pasta para trazer os arquivos para ela.', 'info');
+      return;
+    }
+    if (!googleConfigurado) {
+      notificar(
+        'A importação do Google Drive ainda não foi ativada. Por enquanto, baixe pelo Drive '
+        + '(botão direito › Fazer download) e envie o arquivo ou a pasta baixada.',
+        'info',
+      );
+      return;
+    }
+    try {
+      const acesso = await entrarNoGoogle();
+      const escolhidos = ids ? ids.map((id) => ({ id })) : await escolherNoDrive(acesso);
+      if (escolhidos.length === 0) return;
+      setLendoDrive(0);
+      const { envio: doDrive, problemas } = await montarEnvio(acesso, escolhidos, setLendoDrive);
+      setLendoDrive(null);
+      await enviar(doDrive, problemas);
+    } catch (e) {
+      setLendoDrive(null);
+      notificar(e instanceof Error ? e.message : 'Não foi possível importar do Google Drive.', 'erro');
+    }
   }
 
   const edita = completo || podeEditarAlgo;
@@ -783,6 +873,17 @@ export function TelaArquivos({ notificar, sessaoId }: { notificar: Notificar; se
                 : 'Abra uma pasta para enviar arquivos para ela'}
             >
               <IconePasta size={17} /> Enviar pasta
+            </button>
+            <button
+              className="btn btn-secundario"
+              onClick={() => importarDoDrive()}
+              disabled={!podeEnviar || envio !== null || lendoDrive !== null}
+              title={podeEnviar
+                ? 'Trazer arquivos e pastas do Google Drive (Docs e Planilhas viram Word e Excel)'
+                : 'Abra uma pasta para trazer os arquivos para ela'}
+            >
+              <LogoDrive size={17} />
+              {lendoDrive !== null ? `Lendo o Drive… ${lendoDrive}` : 'Importar do Google Drive'}
             </button>
             <input
               ref={entradaArquivo}
@@ -912,7 +1013,9 @@ export function TelaArquivos({ notificar, sessaoId }: { notificar: Notificar; se
         <section
           className={`arq-lista-area${arrastando ? ' arq-soltar' : ''}`}
           onDragOver={(e) => {
-            if (!podeEnviar || !e.dataTransfer.types.includes('Files')) return;
+            const tipos = e.dataTransfer.types;
+            // Arquivos do computador, ou links arrastados de uma aba do Google Drive.
+            if (!podeEnviar || (!tipos.includes('Files') && !tipos.includes('text/uri-list'))) return;
             e.preventDefault();
             setArrastando(true);
           }}
@@ -920,11 +1023,22 @@ export function TelaArquivos({ notificar, sessaoId }: { notificar: Notificar; se
             if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setArrastando(false);
           }}
           onDrop={(e) => {
-            if (!podeEnviar || !e.dataTransfer.types.includes('Files')) return;
+            const tipos = e.dataTransfer.types;
+            if (!podeEnviar || (!tipos.includes('Files') && !tipos.includes('text/uri-list'))) return;
             e.preventDefault();
             setArrastando(false);
-            if (envio) {
+            if (envio || lendoDrive !== null) {
               notificar('Espere o envio atual terminar.', 'info');
+              return;
+            }
+            // Arrastado de uma aba do Google Drive: chegam links, não arquivos.
+            if (!tipos.includes('Files')) {
+              const ids = idsEmLinks(e.dataTransfer.getData('text/uri-list') || e.dataTransfer.getData('text/plain'));
+              if (ids.length === 0) {
+                notificar('O que foi arrastado não é um arquivo nem um link do Google Drive.', 'info');
+                return;
+              }
+              void importarDoDrive(ids);
               return;
             }
             // Lido aqui, antes de qualquer await: depois o navegador esvazia o dataTransfer.

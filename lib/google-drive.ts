@@ -1,0 +1,316 @@
+/**
+ * Importação direto do Google Drive, feita no navegador de quem importa.
+ *
+ * A pessoa entra com a conta Google (janela do próprio Google), escolhe
+ * arquivos e pastas no seletor do Google (Picker) e o navegador baixa cada um
+ * pela API do Drive, com o token dela. Documentos, Planilhas e Apresentações
+ * do Google não são arquivos — são convertidos para .docx, .xlsx e .pptx. Os
+ * bytes não passam pelo servidor do Radar: seguem o mesmo caminho de um
+ * upload comum, direto para o R2.
+ *
+ * Precisa de NEXT_PUBLIC_GOOGLE_CLIENT_ID e NEXT_PUBLIC_GOOGLE_API_KEY (ver
+ * docs/google-drive.md). Sem eles, `googleConfigurado` é falso e a tela
+ * explica como trazer os arquivos de outra forma.
+ *
+ * Só roda no navegador.
+ */
+import type { Envio, ItemEnvio } from '@/lib/envio-pastas';
+
+const CLIENT_ID = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID ?? '';
+const API_KEY = process.env.NEXT_PUBLIC_GOOGLE_API_KEY ?? '';
+/** Número do projeto no Google Cloud; opcional, ajuda o Picker a liberar os arquivos escolhidos. */
+const APP_ID = process.env.NEXT_PUBLIC_GOOGLE_APP_ID ?? '';
+
+/** Leitura de tudo a que a pessoa tem acesso — o necessário para descer em pastas e abrir links. */
+const ESCOPO = 'https://www.googleapis.com/auth/drive.readonly';
+const API = 'https://www.googleapis.com/drive/v3';
+
+export const googleConfigurado = Boolean(CLIENT_ID && API_KEY);
+
+const PASTA = 'application/vnd.google-apps.folder';
+const ATALHO = 'application/vnd.google-apps.shortcut';
+
+/** Formatos nativos do Google e o arquivo do Office em que cada um vira. */
+const EXPORTAR: Record<string, { mime: string; ext: string }> = {
+  'application/vnd.google-apps.document': {
+    mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', ext: 'docx',
+  },
+  'application/vnd.google-apps.spreadsheet': {
+    mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', ext: 'xlsx',
+  },
+  'application/vnd.google-apps.presentation': {
+    mime: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', ext: 'pptx',
+  },
+  'application/vnd.google-apps.drawing': { mime: 'application/pdf', ext: 'pdf' },
+};
+
+/** Extensões dos atalhos que o "Google Drive para computador" cria no lugar dos nativos. */
+const ATALHOS_DE_COMPUTADOR = /\.(gdoc|gsheet|gslides|gdraw|gform|gmap|gsite|gjam|gscript|glink)$/i;
+
+export function ehAtalhoDoGoogle(nome: string): boolean {
+  return ATALHOS_DE_COMPUTADOR.test(nome);
+}
+
+/* ── Login ─────────────────────────────────────────────────────────────── */
+
+type GoogleGlobal = {
+  accounts: {
+    oauth2: {
+      initTokenClient: (cfg: {
+        client_id: string;
+        scope: string;
+        callback: (r: { access_token?: string; expires_in?: number; error?: string }) => void;
+        error_callback?: (e: { type?: string }) => void;
+      }) => { requestAccessToken: (o?: { prompt?: string }) => void };
+    };
+  };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  picker: any;
+};
+
+declare global {
+  interface Window {
+    google?: GoogleGlobal;
+    gapi?: { load: (lib: string, cb: () => void) => void };
+  }
+}
+
+const scripts = new Map<string, Promise<void>>();
+function carregarScript(src: string): Promise<void> {
+  if (!scripts.has(src)) {
+    scripts.set(src, new Promise((ok, erro) => {
+      const tag = document.createElement('script');
+      tag.src = src;
+      tag.async = true;
+      tag.onload = () => ok();
+      tag.onerror = () => {
+        scripts.delete(src);
+        erro(new Error('Não foi possível falar com o Google. Confira a conexão e tente de novo.'));
+      };
+      document.head.appendChild(tag);
+    }));
+  }
+  return scripts.get(src)!;
+}
+
+let token: { valor: string; expira: number } | null = null;
+
+/**
+ * Token de acesso ao Drive da pessoa. Na primeira vez abre a janela de login
+ * do Google; depois, reaproveita enquanto vale (cerca de 1 hora).
+ */
+export async function entrarNoGoogle(): Promise<string> {
+  if (!googleConfigurado) throw new Error('A importação do Google Drive ainda não foi configurada.');
+  if (token && token.expira > Date.now() + 60_000) return token.valor;
+  await carregarScript('https://accounts.google.com/gsi/client');
+  const google = window.google!;
+  return new Promise((ok, erro) => {
+    const cliente = google.accounts.oauth2.initTokenClient({
+      client_id: CLIENT_ID,
+      scope: ESCOPO,
+      callback: (r) => {
+        if (!r.access_token) {
+          erro(new Error(r.error === 'access_denied'
+            ? 'O acesso ao Google Drive não foi autorizado.'
+            : 'Não foi possível entrar no Google.'));
+          return;
+        }
+        token = { valor: r.access_token, expira: Date.now() + (r.expires_in ?? 3600) * 1000 };
+        ok(r.access_token);
+      },
+      error_callback: (e) => erro(new Error(e.type === 'popup_closed'
+        ? 'A janela do Google foi fechada antes de terminar.'
+        : e.type === 'popup_failed_to_open'
+          ? 'O navegador bloqueou a janela do Google. Libere pop-ups para o Radar e tente de novo.'
+          : 'Não foi possível entrar no Google.')),
+    });
+    cliente.requestAccessToken({ prompt: token ? '' : 'select_account' });
+  });
+}
+
+/* ── Seletor (Google Picker) ───────────────────────────────────────────── */
+
+export type Escolhido = { id: string; nome: string; mimeType: string };
+
+/** Abre o seletor do Google e devolve o que a pessoa escolheu (vazio se cancelar). */
+export async function escolherNoDrive(acesso: string): Promise<Escolhido[]> {
+  await carregarScript('https://apis.google.com/js/api.js');
+  await new Promise<void>((ok) => window.gapi!.load('picker', ok));
+  const p = window.google!.picker;
+
+  const meuDrive = new p.DocsView(p.ViewId.DOCS)
+    .setIncludeFolders(true).setSelectFolderEnabled(true).setParent('root').setLabel('Meu Drive');
+  const compartilhados = new p.DocsView(p.ViewId.DOCS)
+    .setIncludeFolders(true).setSelectFolderEnabled(true).setOwnedByMe(false)
+    .setLabel('Compartilhados comigo');
+  const drives = new p.DocsView(p.ViewId.DOCS)
+    .setIncludeFolders(true).setSelectFolderEnabled(true).setEnableDrives(true)
+    .setLabel('Drives compartilhados');
+
+  return new Promise((ok) => {
+    let construtor = new p.PickerBuilder()
+      .addView(meuDrive)
+      .addView(compartilhados)
+      .addView(drives)
+      .enableFeature(p.Feature.MULTISELECT_ENABLED)
+      .enableFeature(p.Feature.SUPPORT_DRIVES)
+      .setLocale('pt-BR')
+      .setTitle('Escolha arquivos ou pastas para trazer ao Radar')
+      .setOAuthToken(acesso)
+      .setDeveloperKey(API_KEY)
+      .setCallback((dados: { action: string; docs?: { id: string; name: string; mimeType: string }[] }) => {
+        if (dados.action === p.Action.PICKED) {
+          ok((dados.docs ?? []).map((d) => ({ id: d.id, nome: d.name, mimeType: d.mimeType })));
+        } else if (dados.action === p.Action.CANCEL) {
+          ok([]);
+        }
+      });
+    if (APP_ID) construtor = construtor.setAppId(APP_ID);
+    construtor.build().setVisible(true);
+  });
+}
+
+/* ── API do Drive ──────────────────────────────────────────────────────── */
+
+type Meta = {
+  id: string;
+  name: string;
+  mimeType: string;
+  size?: string;
+  shortcutDetails?: { targetId: string; targetMimeType: string };
+};
+
+const CAMPOS = 'id,name,mimeType,size,shortcutDetails';
+
+async function api(acesso: string, caminho: string): Promise<Response> {
+  const res = await fetch(`${API}${caminho}`, { headers: { authorization: `Bearer ${acesso}` } });
+  if (res.status === 401) token = null; // venceu: o próximo pedido abre o login de novo
+  return res;
+}
+
+async function meta(acesso: string, id: string): Promise<Meta | null> {
+  const res = await api(acesso, `/files/${encodeURIComponent(id)}?fields=${CAMPOS}&supportsAllDrives=true`);
+  return res.ok ? res.json() : null;
+}
+
+async function filhos(acesso: string, pastaId: string): Promise<Meta[]> {
+  const todos: Meta[] = [];
+  let pagina = '';
+  do {
+    const q = encodeURIComponent(`'${pastaId}' in parents and trashed = false`);
+    const res = await api(
+      acesso,
+      `/files?q=${q}&fields=nextPageToken,files(${CAMPOS})&pageSize=1000`
+        + `&supportsAllDrives=true&includeItemsFromAllDrives=true${pagina ? `&pageToken=${pagina}` : ''}`,
+    );
+    if (!res.ok) throw new Error('Não foi possível ler uma pasta do Google Drive.');
+    const dados: { files: Meta[]; nextPageToken?: string } = await res.json();
+    todos.push(...dados.files);
+    pagina = dados.nextPageToken ?? '';
+  } while (pagina);
+  return todos;
+}
+
+/** Nome final no Radar: nativos do Google ganham a extensão do formato convertido. */
+function nomeFinal(m: Meta): string {
+  const exp = EXPORTAR[m.mimeType];
+  if (!exp) return m.name;
+  return m.name.toLowerCase().endsWith(`.${exp.ext}`) ? m.name : `${m.name}.${exp.ext}`;
+}
+
+async function baixar(acesso: string, m: Meta): Promise<File> {
+  const exp = EXPORTAR[m.mimeType];
+  const res = await api(
+    acesso,
+    exp
+      ? `/files/${m.id}/export?mimeType=${encodeURIComponent(exp.mime)}`
+      : `/files/${m.id}?alt=media&supportsAllDrives=true`,
+  );
+  if (!res.ok) {
+    // A exportação de nativos do Google tem teto de 10 MB no próprio Google.
+    const motivo = res.status === 403 && exp
+      ? 'grande demais para o Google converter (limite de 10 MB); baixe pelo Drive em Arquivo › Fazer download'
+      : `o Google respondeu ${res.status}`;
+    throw new Error(`"${nomeFinal(m)}": ${motivo}`);
+  }
+  const blob = await res.blob();
+  return new File([blob], nomeFinal(m), { type: exp?.mime ?? blob.type ?? m.mimeType });
+}
+
+/**
+ * Transforma o que foi escolhido (arquivos e pastas) no formato do envio:
+ * cada arquivo vira um item que só é baixado na hora de subir, com o caminho
+ * de subpastas a recriar. Pastas são lidas por inteiro.
+ */
+export async function montarEnvio(
+  acesso: string,
+  escolhidos: { id: string }[],
+  aoLer?: (itens: number) => void,
+): Promise<{ envio: Envio; problemas: string[] }> {
+  const envio: Envio = { itens: [], pastas: [] };
+  const problemas: string[] = [];
+
+  const incluir = async (m: Meta, caminho: string[]): Promise<void> => {
+    if (m.mimeType === ATALHO && m.shortcutDetails) {
+      const alvo = await meta(acesso, m.shortcutDetails.targetId);
+      if (alvo) await incluir({ ...alvo, name: m.name }, caminho);
+      else problemas.push(`atalho "${m.name}" aponta para algo sem acesso`);
+      return;
+    }
+    if (m.mimeType === PASTA) {
+      const dentro = [...caminho, m.name];
+      envio.pastas.push(dentro);
+      for (const f of await filhos(acesso, m.id)) await incluir(f, dentro);
+      return;
+    }
+    if (m.mimeType.startsWith('application/vnd.google-apps.') && !EXPORTAR[m.mimeType]) {
+      problemas.push(`"${m.name}" é um tipo do Google que não vira arquivo (formulário, site ou mapa)`);
+      return;
+    }
+    const item: ItemEnvio = {
+      nome: nomeFinal(m),
+      pastas: caminho,
+      tamanho: EXPORTAR[m.mimeType] ? null : Number(m.size ?? 0),
+      obter: () => baixar(acesso, m),
+    };
+    envio.itens.push(item);
+    aoLer?.(envio.itens.length);
+  };
+
+  for (const e of escolhidos) {
+    const m = await meta(acesso, e.id);
+    if (!m) { problemas.push('um item escolhido não pôde ser aberto (sem acesso?)'); continue; }
+    await incluir(m, []);
+  }
+  return { envio, problemas };
+}
+
+/* ── Links e atalhos ───────────────────────────────────────────────────── */
+
+/** Ids de arquivos e pastas em links do Drive/Docs ("…/d/ID/…", "…/folders/ID", "?id=ID"). */
+export function idsEmLinks(texto: string): string[] {
+  const ids = new Set<string>();
+  for (const m of texto.matchAll(/(?:\/d\/|\/folders\/|[?&]id=)([\w-]{20,})/g)) ids.add(m[1]);
+  return [...ids];
+}
+
+/**
+ * O id do documento dentro de um atalho .gdoc/.gsheet do app de computador.
+ * O atalho é um JSON pequeno com "doc_id" ou com a URL do documento.
+ */
+export async function idDoAtalho(arquivo: File): Promise<string | null> {
+  try {
+    const texto = await arquivo.text();
+    try {
+      const json = JSON.parse(texto) as { doc_id?: string; resource_id?: string; url?: string };
+      if (json.doc_id) return json.doc_id;
+      if (json.resource_id) return json.resource_id.split(':').pop() ?? null;
+      if (json.url) return idsEmLinks(json.url)[0] ?? null;
+    } catch {
+      // não é JSON: tenta achar um link no texto
+    }
+    return idsEmLinks(texto)[0] ?? null;
+  } catch {
+    return null; // o app de computador às vezes nem deixa ler o atalho
+  }
+}

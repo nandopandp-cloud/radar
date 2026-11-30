@@ -7,10 +7,21 @@
  */
 
 export type ItemEnvio = {
-  arquivo: File;
+  nome: string;
   /** Subpastas até o arquivo, a partir da pasta aberta. [] = direto nela. */
   pastas: string[];
+  /** Bytes, quando já se sabe; nulo para o que ainda vai ser convertido (Google Docs). */
+  tamanho: number | null;
+  /**
+   * O arquivo em si. Do computador, é imediato; do Google Drive, é baixado só
+   * na hora de subir — assim uma pasta grande não ocupa a memória toda de uma vez.
+   */
+  obter: () => Promise<File>;
 };
+
+function doComputador(arquivo: File, pastas: string[]): ItemEnvio {
+  return { nome: arquivo.name, pastas, tamanho: arquivo.size, obter: async () => arquivo };
+}
 
 export type Envio = {
   itens: ItemEnvio[];
@@ -33,7 +44,7 @@ export function ehLixoDeSistema(nome: string): boolean {
 export function lerSelecao(lista: FileList | File[]): Envio {
   const itens = Array.from(lista).map((arquivo) => {
     const partes = (arquivo.webkitRelativePath || arquivo.name).split('/').filter(Boolean);
-    return { arquivo, pastas: partes.slice(0, -1) };
+    return doComputador(arquivo, partes.slice(0, -1));
   });
   return { itens, pastas: itens.filter((i) => i.pastas.length > 0).map((i) => i.pastas) };
 }
@@ -77,7 +88,7 @@ export async function lerArrastados(dt: DataTransfer): Promise<Envio> {
 async function descer(entrada: Entrada, caminho: string[], envio: Envio): Promise<void> {
   if (entrada.isFile && entrada.file) {
     const arquivo = await new Promise<File>((ok, erro) => entrada.file!(ok, erro));
-    envio.itens.push({ arquivo, pastas: caminho });
+    envio.itens.push(doComputador(arquivo, caminho));
     return;
   }
   if (entrada.isDirectory && entrada.createReader) {
