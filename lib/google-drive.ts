@@ -8,9 +8,9 @@
  * bytes não passam pelo servidor do Radar: seguem o mesmo caminho de um
  * upload comum, direto para o R2.
  *
- * Precisa de NEXT_PUBLIC_GOOGLE_CLIENT_ID e NEXT_PUBLIC_GOOGLE_API_KEY (ver
- * docs/google-drive.md). Sem eles, `googleConfigurado` é falso e a tela
- * explica como trazer os arquivos de outra forma.
+ * Precisa de NEXT_PUBLIC_GOOGLE_CLIENT_ID (login e download). O seletor do
+ * Google precisa também de NEXT_PUBLIC_GOOGLE_API_KEY. Ver docs/google-drive.md.
+ * Sem o ID do cliente, a tela explica como trazer os arquivos de outra forma.
  *
  * Só roda no navegador.
  */
@@ -25,7 +25,10 @@ const APP_ID = process.env.NEXT_PUBLIC_GOOGLE_APP_ID ?? '';
 const ESCOPO = 'https://www.googleapis.com/auth/drive.readonly';
 const API = 'https://www.googleapis.com/drive/v3';
 
-export const googleConfigurado = Boolean(CLIENT_ID && API_KEY);
+/** Login e download: basta para links arrastados do Drive e atalhos .gdoc. */
+export const googleConfigurado = Boolean(CLIENT_ID);
+/** O seletor do Google (botão "Importar do Google Drive") exige também a chave de API. */
+export const seletorConfigurado = Boolean(CLIENT_ID && API_KEY);
 
 const PASTA = 'application/vnd.google-apps.folder';
 const ATALHO = 'application/vnd.google-apps.shortcut';

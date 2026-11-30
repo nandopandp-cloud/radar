@@ -23,7 +23,7 @@ import {
 } from '@/lib/envio-pastas';
 import {
   ehAtalhoDoGoogle, entrarNoGoogle, escolherNoDrive, googleConfigurado, idDoAtalho, idsEmLinks,
-  montarEnvio,
+  montarEnvio, seletorConfigurado,
 } from '@/lib/google-drive';
 import { LogoDrive } from '@/components/LogoDrive';
 
@@ -735,10 +735,13 @@ export function TelaArquivos({ notificar, sessaoId }: { notificar: Notificar; se
       notificar('Abra uma pasta para trazer os arquivos para ela.', 'info');
       return;
     }
-    if (!googleConfigurado) {
+    if (!googleConfigurado || (!ids && !seletorConfigurado)) {
       notificar(
-        'A importação do Google Drive ainda não foi ativada. Por enquanto, baixe pelo Drive '
-        + '(botão direito › Fazer download) e envie o arquivo ou a pasta baixada.',
+        googleConfigurado
+          ? 'O seletor do Google ainda não foi ativado. Por enquanto, arraste os arquivos ou pastas '
+            + 'de uma aba do Google Drive direto para esta lista.'
+          : 'A importação do Google Drive ainda não foi ativada. Por enquanto, baixe pelo Drive '
+            + '(botão direito › Fazer download) e envie o arquivo ou a pasta baixada.',
         'info',
       );
       return;
