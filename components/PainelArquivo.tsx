@@ -228,6 +228,11 @@ export function PainelArquivo({
                 Esta é uma pasta liberada para você: dá para mexer no que está dentro, mas não nela.
               </p>
             )}
+            {selecao.pasta.passagem && (
+              <p className="arq-painel-nota">
+                Aqui aparecem só as subpastas liberadas para você.
+              </p>
+            )}
           </>
         ) : (
           <>

@@ -73,6 +73,11 @@ export type PastaUI = {
    * no conteúdo, mas não renomeia, move nem exclui a pasta em si.
    */
   raiz: boolean;
+  /**
+   * Pasta de passagem (modo compartilhado): aparece só como caminho até as
+   * subpastas liberadas dentro dela; sem arquivos soltos e sem criar nada.
+   */
+  passagem?: boolean;
   /** Arquivos direto nesta pasta (sem contar subpastas). */
   arquivos: number;
   atualizadoEm: string;
@@ -107,7 +112,12 @@ export type AcessoUI = {
   nome: string;
   /** "GRUPO MSA › CONTABILIDADE › …" até o item, para saber de qual se trata. */
   caminho: string;
-  nivel: NivelAcesso;
+  nivel: NivelAcesso | 'passagem';
+  /**
+   * Liberação feita dentro de uma pasta de passagem da mesma pessoa (ex.: o
+   * cliente escolhido dentro de CLIENTES): o id da liberação de passagem.
+   */
+  dentroDe: string | null;
   criadoPorNome: string;
   criadoEm: string;
 };

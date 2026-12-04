@@ -33,6 +33,8 @@ export async function GET(req: Request) {
   const busca = params.get('busca')?.trim();
 
   if (pastaId) {
+    // Pasta de passagem: só as subpastas liberadas aparecem, nenhum arquivo solto.
+    if (escopo && escopo.passagem.has(pastaId)) return NextResponse.json([]);
     if (escopo && !escopo.pastas.has(pastaId)) {
       return NextResponse.json({ erro: 'Esta pasta não foi liberada para você.' }, { status: 403 });
     }

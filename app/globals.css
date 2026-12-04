@@ -3694,3 +3694,41 @@ tr.arq-alvo > td { box-shadow: none; }
 .arq-quem-nome { font-size: 12.5px; color: var(--tinta); font-weight: 600; min-width: 0; }
 .arq-quem-detalhe { font-size: 11.5px; color: var(--tinta-suave); font-weight: 400; }
 .arq-painel-nota { font-size: 12px; color: var(--tinta-suave); margin: 4px 0 0; line-height: 1.5; }
+
+/* ── Chave liga/desliga ───────────────────────────────────────────────── */
+.interruptor {
+  position: relative; width: 38px; height: 22px; flex-shrink: 0;
+  border: none; border-radius: 999px; padding: 0; cursor: pointer;
+  background: #cbd5e1; transition: background .15s ease;
+}
+.interruptor.ligado { background: var(--marca); }
+.interruptor:disabled { cursor: not-allowed; opacity: .55; }
+.interruptor:focus-visible { outline: 2px solid var(--marca); outline-offset: 2px; }
+.interruptor-bolinha {
+  position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%;
+  background: #fff; box-shadow: 0 1px 2px rgba(15, 23, 42, .25); transition: transform .15s ease;
+}
+.interruptor.ligado .interruptor-bolinha { transform: translateX(16px); }
+
+/* Janela de subpastas liberadas. */
+.sub-topo { padding: 4px 20px 12px; border-bottom: 1px solid var(--borda); display: grid; gap: 10px; }
+.sub-inteira { background: #f8fafc; border-radius: 10px; padding: 10px 12px !important; }
+.sub-nivel { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 13px; color: var(--tinta-suave); }
+.sub-lista { list-style: none; margin: 0; padding: 0; }
+.sub-linha { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; }
+.sub-linha:hover { background: #f8fafc; }
+.sub-nome { flex: 1; min-width: 0; font-size: 13.5px; color: var(--tinta); overflow-wrap: anywhere; }
+.sub-dentro {
+  font-size: 11.5px; font-weight: 600; color: var(--marca); background: var(--marca-clara);
+  border-radius: 999px; padding: 1px 8px; flex-shrink: 0;
+}
+
+/* Permissões: pasta de passagem com as subpastas escolhidas dentro. */
+.perm-grupo { display: grid; gap: 6px; }
+.perm-acesso-entrada { background: #f8fafc; }
+.perm-subacessos { padding-left: 26px; }
+.perm-acesso-dentro { padding-top: 5px; padding-bottom: 5px; }
+.perm-parcial {
+  font-size: 11.5px; font-weight: 600; color: var(--marca); background: var(--marca-clara);
+  border-radius: 999px; padding: 1px 8px; margin-left: 4px;
+}

@@ -34,6 +34,9 @@ export async function GET() {
   const completo = check.modo === 'completo';
   const lista: CompartilhadoComigo[] = itens.flatMap((i): CompartilhadoComigo[] => {
     const base = { por: i.criadoPorNome, em: i.criadoEm.toISOString() };
+    // Quem só tem liberações vê no início apenas o primeiro nível dela: as
+    // subpastas escolhidas dentro de uma pasta de passagem ficam lá dentro.
+    if (i.pasta && check.escopo && !check.escopo.topo.has(i.pasta.id)) return [];
     if (i.pasta) {
       const { _count, ...p } = i.pasta;
       return [{
@@ -43,10 +46,11 @@ export async function GET() {
           ...p,
           // Quem só recebeu compartilhamentos vê a pasta como raiz, sem o lugar original.
           paiId: completo ? p.paiId : null,
-          arquivos: _count.documentos,
+          arquivos: check.escopo?.passagem.has(p.id) ? 0 : _count.documentos,
           compartilhadaCom: 0,
           editavel: !check.escopo || check.escopo.editaveis.has(p.id),
-          raiz: Boolean(check.escopo?.raizes.has(p.id)),
+          raiz: Boolean(check.escopo?.liberadas.has(p.id)),
+          passagem: Boolean(check.escopo?.passagem.has(p.id)),
           criadoEm: p.criadoEm.toISOString(),
           atualizadoEm: p.atualizadoEm.toISOString(),
         },

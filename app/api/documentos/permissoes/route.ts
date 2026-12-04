@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import type { AcessoUI, PessoaPermissoes } from '@/lib/documentos';
-import { acessoDeGestor } from '@/lib/documentos-servidor';
+import { acessoDeGestor, idsDaSubarvore } from '@/lib/documentos-servidor';
 
 export const dynamic = 'force-dynamic';
 
@@ -50,7 +50,20 @@ export async function GET(req: Request) {
     return partes.join(' › ');
   };
 
-  const pessoas: PessoaPermissoes[] = usuarios.map((u) => ({
+  /** A liberação de passagem acima desta pasta, entre as da própria pessoa. */
+  const entradaAcima = (pastaId: string, entradas: Map<string, string>) => {
+    let atual = porId.get(pastaId)?.paiId ?? null;
+    while (atual) {
+      if (entradas.has(atual)) return entradas.get(atual)!;
+      atual = porId.get(atual)?.paiId ?? null;
+    }
+    return null;
+  };
+
+  const pessoas: PessoaPermissoes[] = usuarios.map((u) => {
+    const entradas = new Map(u.compartilhamentos.flatMap((c) =>
+      (c.pastaId && c.nivel === 'passagem' ? [[c.pastaId, c.id] as const] : [])));
+    return {
     id: u.id,
     nome: u.nome,
     avatar: u.avatar,
@@ -60,7 +73,8 @@ export async function GET(req: Request) {
     acessos: u.compartilhamentos.flatMap((c): AcessoUI[] => {
       const base = {
         id: c.id,
-        nivel: c.nivel === 'editar' ? 'editar' as const : 'ver' as const,
+        nivel: (c.nivel === 'editar' || c.nivel === 'passagem' ? c.nivel : 'ver') as AcessoUI['nivel'],
+        dentroDe: c.pastaId ? entradaAcima(c.pastaId, entradas) : null,
         criadoPorNome: c.criadoPorNome,
         criadoEm: c.criadoEm.toISOString(),
       };
@@ -75,12 +89,13 @@ export async function GET(req: Request) {
       }
       return [];
     }),
-  }));
+    };
+  });
 
   return NextResponse.json(pessoas);
 }
 
-/** Libera uma pasta para uma pessoa: { usuarioId, pastaId, nivel }. Se já tinha, troca o nível. */
+/** Libera uma pasta inteira para uma pessoa: { usuarioId, pastaId, nivel }. Se já tinha, troca o nível. */
 export async function POST(req: Request) {
   const check = await acessoDeGestor();
   if ('erro' in check) return NextResponse.json({ erro: check.erro }, { status: check.codigo });
@@ -97,11 +112,17 @@ export async function POST(req: Request) {
   if (!usuario) return NextResponse.json({ erro: 'Pessoa não encontrada.' }, { status: 404 });
   if (!pasta) return NextResponse.json({ erro: 'Pasta não encontrada.' }, { status: 404 });
 
-  await prisma.compartilhamento.upsert({
-    where: { usuarioId_pastaId: { usuarioId, pastaId } },
-    create: { usuarioId, pastaId, nivel, criadoPorNome: check.sessao.nome },
-    update: { nivel },
-  });
+  // A pasta inteira cobre tudo o que está dentro: liberações de subpastas
+  // (inclusive as escolhidas quando ela era de passagem) deixam de ser necessárias.
+  const dentro = (await idsDaSubarvore(pastaId)).filter((p) => p !== pastaId);
+  await prisma.$transaction([
+    prisma.compartilhamento.deleteMany({ where: { usuarioId, pastaId: { in: dentro } } }),
+    prisma.compartilhamento.upsert({
+      where: { usuarioId_pastaId: { usuarioId, pastaId } },
+      create: { usuarioId, pastaId, nivel, criadoPorNome: check.sessao.nome },
+      update: { nivel },
+    }),
+  ]);
   return NextResponse.json({ ok: true }, { status: 201 });
 }
 
@@ -126,7 +147,8 @@ async function quemAcessa(pastaId: string) {
       select: { id: true, nome: true, avatar: true, gestorDocumentos: true },
     }),
     prisma.compartilhamento.findMany({
-      where: { pastaId: { in: acima.map((a) => a.id) }, usuario: { ativo: true } },
+      // Passagem não dá acesso ao conteúdo: só mostra o caminho.
+      where: { pastaId: { in: acima.map((a) => a.id) }, usuario: { ativo: true }, nivel: { not: 'passagem' } },
       select: {
         id: true, pastaId: true, nivel: true,
         usuario: { select: { id: true, nome: true, avatar: true } },

@@ -32,7 +32,7 @@ export async function GET() {
       pastas,
       avulsos: avulsos.map((d) => ({ ...paraUI(d), compartilhadoCom: 0 })),
       armazenamento: null,
-      compartilhadosComigo: escopo.raizes.size + escopo.documentos.size,
+      compartilhadosComigo: escopo.topo.size + escopo.documentos.size,
       podeEditarAlgo: escopo.editaveis.size > 0,
     });
   }

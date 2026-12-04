@@ -492,6 +492,9 @@ model Documento {
 /// - nivel "ver": abrir e baixar;
 /// - nivel "editar" (só em pasta): também enviar, criar, renomear, mover e
 ///   excluir o que está DENTRO dela — a pasta liberada em si não.
+/// - nivel "passagem" (só em pasta): a pasta aparece só como caminho até as
+///   subpastas liberadas dentro dela; arquivos soltos e demais subpastas
+///   ficam ocultos (ex.: CLIENTES mostrando só 3 dos 10 clientes).
 /// Gestores de documentos não precisam disso: veem tudo. Para eles, um
 /// compartilhamento só faz o item aparecer em "Compartilhados comigo".
 /// Exatamente um entre pastaId e documentoId é preenchido.

@@ -3,6 +3,7 @@ import { sessaoAtual, type Sessao } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { apagarDoBucket, listarNoBucket, tamanhoNoBucket } from '@/lib/r2';
 import { limparNome, limparTipo } from '@/lib/anexos';
+import { topoEPassagem } from '@/lib/escopo-passagem';
 import {
   mesmoNome, TAMANHO_MAXIMO_DOCUMENTO, TAMANHO_MAXIMO_DOCUMENTO_TEXTO, type DocumentoUI,
   type ModoDocumentos, type PastaUI,
@@ -14,10 +15,18 @@ import {
  * arquivos compartilhados um a um.
  */
 export type Escopo = {
-  /** Pastas liberadas diretamente — viram a raiz da árvore dela. */
-  raizes: Set<string>;
-  /** Raízes e todas as subpastas: o que ela vê. */
+  /** Pastas liberadas por inteiro ("ver"/"editar"): ela não altera a pasta em si, só o conteúdo. */
+  liberadas: Set<string>;
+  /** O que aparece no primeiro nível da árvore dela (as demais pastas ficam dentro destas). */
+  topo: Set<string>;
+  /** Pastas liberadas e tudo abaixo delas: ela vê as subpastas e os arquivos. */
   pastas: Set<string>;
+  /**
+   * Pastas de passagem: aparecem só como caminho até as liberadas lá dentro.
+   * Ela entra, vê apenas as subpastas que levam ao que foi liberado e nenhum
+   * arquivo solto. Ex.: CLIENTES mostrando 3 dos 10 clientes.
+   */
+  passagem: Set<string>;
   /** Pastas onde ela pode mexer no conteúdo: as liberadas com "editar" e as de dentro. */
   editaveis: Set<string>;
   /** Arquivos compartilhados diretamente (a pasta deles pode não estar visível). */
@@ -87,7 +96,7 @@ export function podeEditarDentro(a: AcessoOk, pastaId: string | null): boolean {
  */
 export function podeAlterarPasta(a: AcessoOk, pastaId: string): boolean {
   if (!a.escopo) return true;
-  return a.escopo.editaveis.has(pastaId) && !a.escopo.raizes.has(pastaId);
+  return a.escopo.editaveis.has(pastaId) && !a.escopo.liberadas.has(pastaId);
 }
 
 export function negado() {
@@ -99,14 +108,43 @@ export async function escopoDe(usuarioId: string): Promise<Escopo> {
     where: { usuarioId },
     select: { pastaId: true, documentoId: true, nivel: true },
   });
-  const raizes = new Set(itens.flatMap((i) => (i.pastaId ? [i.pastaId] : [])));
+  const liberadas = new Set(itens.flatMap((i) => (i.pastaId && i.nivel !== 'passagem' ? [i.pastaId] : [])));
+  const entradas = new Set(itens.flatMap((i) => (i.pastaId && i.nivel === 'passagem' ? [i.pastaId] : [])));
   const raizesEditaveis = itens.flatMap((i) => (i.pastaId && i.nivel === 'editar' ? [i.pastaId] : []));
   const documentos = new Set(itens.flatMap((i) => (i.documentoId ? [i.documentoId] : [])));
-  const [pastas, editaveis] = await Promise.all([
-    idsDaSubarvoreDeVarias([...raizes]),
+  const [pastas, editaveis, cadeias] = await Promise.all([
+    idsDaSubarvoreDeVarias([...liberadas]),
     idsDaSubarvoreDeVarias(raizesEditaveis),
+    ancestraisDeVarias([...liberadas, ...entradas]),
   ]);
-  return { raizes, pastas: new Set(pastas), editaveis: new Set(editaveis), documentos };
+
+  const { topo, passagem } = topoEPassagem(liberadas, entradas, cadeias);
+  const pastasSet = new Set(pastas);
+  for (const id of passagem) if (pastasSet.has(id)) passagem.delete(id);
+
+  return { liberadas, topo, pastas: pastasSet, passagem, editaveis: new Set(editaveis), documentos };
+}
+
+/**
+ * Para cada pasta, a lista das pastas acima dela, da mãe até o primeiro
+ * nível — numa consulta recursiva só.
+ */
+async function ancestraisDeVarias(ids: string[]): Promise<Map<string, string[]>> {
+  const mapa = new Map<string, string[]>(ids.map((id) => [id, []]));
+  if (ids.length === 0) return mapa;
+  const linhas = await prisma.$queryRaw<{ origem: string; id: string; profundidade: number }[]>`
+    WITH RECURSIVE acima(origem, id, "paiId", profundidade) AS (
+      SELECT p.id, p."paiId", pai."paiId", 1
+        FROM "Pasta" p JOIN "Pasta" pai ON pai.id = p."paiId"
+       WHERE p.id = ANY(${ids})
+      UNION ALL
+      SELECT a.origem, p.id, p."paiId", a.profundidade + 1
+        FROM "Pasta" p JOIN acima a ON p.id = a."paiId"
+    )
+    SELECT origem, id, profundidade FROM acima ORDER BY origem, profundidade
+  `;
+  for (const l of linhas) mapa.get(l.origem)?.push(l.id);
+  return mapa;
 }
 
 /** Pode ver o documento? Para o modo completo, sempre. */
@@ -154,7 +192,7 @@ export function paraUI(d: LinhaDocumento): DocumentoUI {
  * porque quem as recebeu não enxerga onde elas ficam.
  */
 export async function listarPastas(escopo: Escopo | null = null): Promise<PastaUI[]> {
-  const filtro = escopo ? { id: { in: [...escopo.pastas] } } : {};
+  const filtro = escopo ? { id: { in: [...escopo.pastas, ...escopo.passagem] } } : {};
   const [pastas, contagens] = await Promise.all([
     prisma.pasta.findMany({
       where: filtro,
@@ -173,11 +211,13 @@ export async function listarPastas(escopo: Escopo | null = null): Promise<PastaU
   return pastas
     .map(({ _count, ...p }) => ({
       ...p,
-      paiId: escopo?.raizes.has(p.id) ? null : p.paiId,
-      arquivos: porPasta.get(p.id) ?? 0,
+      paiId: escopo?.topo.has(p.id) ? null : p.paiId,
+      // Numa pasta de passagem os arquivos soltos não aparecem.
+      arquivos: escopo?.passagem.has(p.id) ? 0 : porPasta.get(p.id) ?? 0,
       compartilhadaCom: escopo ? 0 : _count.compartilhamentos,
       editavel: !escopo || escopo.editaveis.has(p.id),
-      raiz: Boolean(escopo?.raizes.has(p.id)),
+      raiz: Boolean(escopo?.liberadas.has(p.id)),
+      passagem: Boolean(escopo?.passagem.has(p.id)),
       criadoEm: p.criadoEm.toISOString(),
       atualizadoEm: p.atualizadoEm.toISOString(),
     }))
