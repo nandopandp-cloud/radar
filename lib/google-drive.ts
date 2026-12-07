@@ -100,7 +100,34 @@ function carregarScript(src: string): Promise<void> {
   return scripts.get(src)!;
 }
 
-let token: { valor: string; expira: number } | null = null;
+type Token = { valor: string; expira: number };
+
+/**
+ * O token fica também na sessão da aba: recarregar o Radar ou navegar dentro
+ * dele não pede login de novo enquanto o token vale (cerca de 1 hora). Fechar
+ * a aba apaga.
+ */
+const CHAVE_SESSAO = 'radar:google-token';
+
+function lerTokenGuardado(): Token | null {
+  try {
+    const t = JSON.parse(sessionStorage.getItem(CHAVE_SESSAO) ?? 'null') as Token | null;
+    return t && typeof t.valor === 'string' && typeof t.expira === 'number' ? t : null;
+  } catch {
+    return null;
+  }
+}
+
+function esquecerToken(): void {
+  token = null;
+  try { sessionStorage.removeItem(CHAVE_SESSAO); } catch { /* nada a apagar */ }
+}
+
+function guardarToken(t: Token): void {
+  try { sessionStorage.setItem(CHAVE_SESSAO, JSON.stringify(t)); } catch { /* sem armazenamento: fica só na memória */ }
+}
+
+let token: Token | null = typeof window === 'undefined' ? null : lerTokenGuardado();
 
 /**
  * Carrega o script de login do Google antes de qualquer clique. A janela de
@@ -136,6 +163,7 @@ export async function entrarNoGoogle(): Promise<string> {
           return;
         }
         token = { valor: r.access_token, expira: Date.now() + (r.expires_in ?? 3600) * 1000 };
+        guardarToken(token);
         ok(r.access_token);
       },
       error_callback: (e) => erro(new Error(e.type === 'popup_closed'
@@ -204,7 +232,7 @@ const CAMPOS = 'id,name,mimeType,size,shortcutDetails';
 
 async function api(acesso: string, caminho: string): Promise<Response> {
   const res = await fetch(`${API}${caminho}`, { headers: { authorization: `Bearer ${acesso}` } });
-  if (res.status === 401) token = null; // venceu: o próximo pedido abre o login de novo
+  if (res.status === 401) esquecerToken(); // venceu: o próximo pedido abre o login de novo
   return res;
 }
 
@@ -413,7 +441,7 @@ export async function criarNoGoogle(
       body: corpo,
     },
   );
-  if (res.status === 401) token = null;
+  if (res.status === 401) esquecerToken();
   if (!res.ok) throw new Error(`O Google não aceitou o arquivo (resposta ${res.status}).`);
   const dados: { id: string; modifiedTime: string } = await res.json();
   return { id: dados.id, modificadoEm: dados.modifiedTime };
@@ -445,6 +473,6 @@ export async function apagarNoGoogle(acesso: string, id: string): Promise<void> 
     method: 'DELETE',
     headers: { authorization: `Bearer ${acesso}` },
   });
-  if (res.status === 401) token = null;
+  if (res.status === 401) esquecerToken();
   if (!res.ok && res.status !== 404) throw new Error(`O Google respondeu ${res.status} ao apagar a cópia.`);
 }
