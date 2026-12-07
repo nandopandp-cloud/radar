@@ -550,12 +550,13 @@ function Conversa({
     chat.registrarEnviada(dados);
   }
 
-  /* O campo cresce com o texto até umas seis linhas. */
+  /* O campo cresce com o texto até o limite do CSS (max-height). */
   useLayoutEffect(() => {
     const el = campo.current;
     if (!el) return;
     el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, 148)}px`;
+    const limite = parseFloat(getComputedStyle(el).maxHeight) || 280;
+    el.style.height = `${Math.min(el.scrollHeight + 2, limite)}px`;
   }, [texto]);
 
   const blocos = useMemo(() => agrupar(mensagens ?? []), [mensagens]);
@@ -701,39 +702,10 @@ function Conversa({
               </button>
             </div>
           ) : (
-            <div className="chat-escrever-linha">
-              {!editando && (
-                <>
-                  <input
-                    ref={seletor}
-                    type="file"
-                    multiple
-                    hidden
-                    onChange={(e) => { adicionarAnexos(Array.from(e.target.files ?? [])); e.target.value = ''; }}
-                  />
-                  <button
-                    className="btn-icone chat-clipe"
-                    onClick={() => seletor.current?.click()}
-                    aria-label="Anexar arquivos"
-                    title={`Anexar arquivos (até ${TAMANHO_MAXIMO_TEXTO} cada)`}
-                  >
-                    <IconeClipe size={19} />
-                  </button>
-                </>
-              )}
-              <button
-                className={`btn-icone chat-emoji-botao${emojis ? ' ativo' : ''}`}
-                onClick={() => setEmojis((v) => !v)}
-                aria-label="Emojis"
-                aria-expanded={emojis}
-                title="Emojis"
-              >
-                <IconeEmoji size={19} />
-              </button>
-              {emojis && <SeletorEmoji aoEscolher={inserirEmoji} aoFechar={fecharEmojis} />}
+            <div className="chat-caixa">
               <textarea
                 ref={campo}
-                className="entrada chat-campo"
+                className="chat-campo"
                 rows={1}
                 placeholder={anexos.length > 0
                   ? 'Escreva uma legenda (opcional)'
@@ -755,33 +727,63 @@ function Conversa({
                   if (e.key === 'Escape' && editando) { e.preventDefault(); cancelarEdicao(); }
                 }}
               />
-              {podeMandar || editando ? (
+              <div className="chat-caixa-barra">
+                {!editando && (
+                  <>
+                    <input
+                      ref={seletor}
+                      type="file"
+                      multiple
+                      hidden
+                      onChange={(e) => { adicionarAnexos(Array.from(e.target.files ?? [])); e.target.value = ''; }}
+                    />
+                    <button
+                      className="btn-icone chat-clipe"
+                      onClick={() => seletor.current?.click()}
+                      aria-label="Anexar arquivos"
+                      title={`Anexar arquivos (até ${TAMANHO_MAXIMO_TEXTO} cada)`}
+                    >
+                      <IconeClipe size={19} />
+                    </button>
+                  </>
+                )}
                 <button
-                  className="btn btn-primario chat-enviar"
-                  onClick={() => void enviar()}
-                  disabled={!podeMandar}
-                  aria-label={editando ? 'Salvar edição' : 'Enviar'}
+                  className={`btn-icone chat-emoji-botao${emojis ? ' ativo' : ''}`}
+                  onClick={() => setEmojis((v) => !v)}
+                  aria-label="Emojis"
+                  aria-expanded={emojis}
+                  title="Emojis"
                 >
-                  <IconeEnviar size={17} />
+                  <IconeEmoji size={19} />
                 </button>
-              ) : (
-                <button
-                  className="btn btn-secundario chat-enviar"
-                  onClick={() => void gravador.iniciar()}
-                  disabled={gravador.estado === 'pedindo'}
-                  aria-label="Gravar áudio"
-                  title="Gravar áudio"
-                >
-                  <IconeMicrofone size={18} />
-                </button>
-              )}
+                {emojis && <SeletorEmoji aoEscolher={inserirEmoji} aoFechar={fecharEmojis} />}
+                <span className="chat-dica">Enter envia · Shift+Enter quebra a linha · arraste ou cole arquivos aqui</span>
+                {podeMandar || editando ? (
+                  <button
+                    className="btn btn-primario chat-enviar"
+                    onClick={() => void enviar()}
+                    disabled={!podeMandar}
+                    aria-label={editando ? 'Salvar edição' : 'Enviar'}
+                  >
+                    <IconeEnviar size={17} />
+                  </button>
+                ) : (
+                  <button
+                    className="btn btn-secundario chat-enviar"
+                    onClick={() => void gravador.iniciar()}
+                    disabled={gravador.estado === 'pedindo'}
+                    aria-label="Gravar áudio"
+                    title="Gravar áudio"
+                  >
+                    <IconeMicrofone size={18} />
+                  </button>
+                )}
+              </div>
             </div>
           )}
-          <div className="chat-dica">
-            {gravador.estado === 'gravando'
-              ? 'Toque na seta para enviar o áudio ou na lixeira para descartar'
-              : 'Enter envia · Shift+Enter quebra a linha · arraste ou cole arquivos aqui'}
-          </div>
+          {gravador.estado === 'gravando' && (
+            <div className="chat-dica">Toque na seta para enviar o áudio ou na lixeira para descartar</div>
+          )}
         </div>
       )}
 
