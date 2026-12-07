@@ -125,8 +125,26 @@ export function GavetaDemanda({
   const colaboradores = demanda.colaboradores ?? [];
   const idsColaboradores = colaboradores.map((c) => c.usuario.id);
   const ativos = equipe.filter((u) => u.ativo);
+
+  /*
+   * Quem pode ser colaborador. Admin já tem a equipe completa; para analista
+   * essa lista é restrita (traz e-mail e perfil), então vem a mesma usada nas
+   * menções com @: só id, nome e foto das contas ativas.
+   */
+  const [pessoasDoAnalista, setPessoasDoAnalista] = useState<{ id: string; nome: string }[]>([]);
+  useEffect(() => {
+    if (ehAdmin || !podeEditar) return;
+    let vivo = true;
+    fetch('/api/usuarios/mencionaveis')
+      .then((r) => (r.ok ? r.json() : []))
+      .then((lista) => { if (vivo && Array.isArray(lista)) setPessoasDoAnalista(lista); })
+      .catch(() => {});
+    return () => { vivo = false; };
+  }, [ehAdmin, podeEditar]);
+  const pessoas: { id: string; nome: string }[] = ehAdmin ? ativos : pessoasDoAnalista;
+
   /** Quem ainda pode entrar como colaborador: ativo, fora da demanda. */
-  const disponiveis = ativos.filter(
+  const disponiveis = pessoas.filter(
     (u) => u.id !== demanda.autorId && !idsColaboradores.includes(u.id),
   );
 
@@ -481,7 +499,7 @@ export function GavetaDemanda({
                     )}
                   </span>
                 </div>
-                {(ehAdmin || colaboradores.length > 0) && (
+                {(podeEditar || colaboradores.length > 0) && (
                   <div className="propriedade">
                     <span className="propriedade-icone"><IconeEquipe size={18} /></span>
                     <span className="propriedade-rotulo">Colaboradores</span>
@@ -489,7 +507,7 @@ export function GavetaDemanda({
                       {colaboradores.map((c) => (
                         <span key={c.usuario.id} className="colaborador">
                           {c.usuario.nome}
-                          {ehAdmin && (
+                          {podeEditar && (
                             <button
                               type="button"
                               className="colaborador-remover"
@@ -506,7 +524,7 @@ export function GavetaDemanda({
                           )}
                         </span>
                       ))}
-                      {ehAdmin && disponiveis.length > 0 && (
+                      {podeEditar && disponiveis.length > 0 && (
                         <select
                           className="selecao selecao-inline"
                           value=""
@@ -525,7 +543,7 @@ export function GavetaDemanda({
                           {disponiveis.map((u) => <option key={u.id} value={u.id}>{u.nome}</option>)}
                         </select>
                       )}
-                      {ehAdmin && colaboradores.length === 0 && disponiveis.length === 0 && '—'}
+                      {podeEditar && colaboradores.length === 0 && disponiveis.length === 0 && '—'}
                     </span>
                   </div>
                 )}

@@ -412,9 +412,10 @@ model Missao {
   @@index([usuarioId])
 }
 
-/// Pessoa que um admin adicionou à demanda além do responsável. Tem as mesmas
+/// Pessoa adicionada à demanda além do responsável. Tem as mesmas
 /// permissões dele (ver lib/acesso.ts) e também recebe o alerta de atraso.
-/// Só admin inclui ou remove colaboradores.
+/// Quem pode editar a demanda (responsável, colaboradores e admins) inclui ou
+/// remove colaboradores; trocar o responsável continua só com admin.
 model Colaborador {
   demandaId String
   demanda   Demanda  @relation(fields: [demandaId], references: [id], onDelete: Cascade)

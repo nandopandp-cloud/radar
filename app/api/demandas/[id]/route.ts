@@ -60,14 +60,15 @@ export async function PATCH(req: Request, { params }: Ctx) {
   if (!corpo) return NextResponse.json({ erro: 'JSON inválido.' }, { status: 400 });
 
   /*
-   * Atribuição: trocar o responsável e escolher colaboradores é decisão de
-   * admin. Analista que tente pelo corpo da requisição recebe 403, não um
-   * silêncio que pareça ter funcionado.
+   * Trocar o responsável é decisão de admin. Colaboradores, não: quem pode
+   * editar a demanda (responsável, colaboradores e admins — já conferido em
+   * `permitido`) inclui e tira colaboradores. Analista que tente trocar o
+   * responsável pelo corpo da requisição recebe 403, não um silêncio que
+   * pareça ter funcionado.
    */
-  const mexeNaAtribuicao = 'autorId' in corpo || 'colaboradores' in corpo;
-  if (mexeNaAtribuicao && check.sessao.perfil !== 'ADMIN') {
+  if ('autorId' in corpo && check.sessao.perfil !== 'ADMIN') {
     return NextResponse.json(
-      { erro: 'Só um admin pode trocar o responsável ou os colaboradores.' },
+      { erro: 'Só um admin pode trocar o responsável.' },
       { status: 403 },
     );
   }
