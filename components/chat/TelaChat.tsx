@@ -13,6 +13,7 @@ import { SeletorEmoji } from '@/components/chat/SeletorEmoji';
 import { SeletorGif } from '@/components/chat/SeletorGif';
 import { TextoFormatado } from '@/components/chat/TextoFormatado';
 import { CORES_TEXTO } from '@/lib/formato';
+import { EditorMensagem, type EditorHandle, type EstadoFormato } from '@/components/chat/EditorMensagem';
 import { VisualizadorImagem } from '@/components/chat/VisualizadorImagem';
 import { ComStatus, PontoStatus, SeletorStatus } from '@/components/chat/StatusChat';
 import {
@@ -215,7 +216,10 @@ export function Conversa({
   const [mensagens, setMensagens] = useState<MensagemUI[] | null>(null);
   const [temMais, setTemMais] = useState(false);
   const [carregandoAntigas, setCarregandoAntigas] = useState(false);
+  /** O que está no campo, já como texto com marcas (o editor mostra formatado). */
   const [texto, setTexto] = useState('');
+  const textoAtual = useRef('');
+  textoAtual.current = texto;
   const [editando, setEditando] = useState<MensagemUI | null>(null);
   /** A mensagem que está sendo respondida (aparece citada em cima do campo). */
   const [respondendo, setRespondendo] = useState<MensagemUI | null>(null);
@@ -263,7 +267,9 @@ export function Conversa({
   const seletor = useRef<HTMLInputElement>(null);
 
   const rolagem = useRef<HTMLDivElement>(null);
-  const campo = useRef<HTMLTextAreaElement>(null);
+  const campo = useRef<EditorHandle>(null);
+  /** Formatos ligados onde está o cursor (acende os botões da barra). */
+  const [ligados, setLigados] = useState<EstadoFormato>({});
   /** Como manter a rolagem depois de mudar a lista: ir ao fim, preservar a posição, ou nada. */
   const ajuste = useRef<{ tipo: 'fim' } | { tipo: 'manter'; altura: number; topo: number } | null>({ tipo: 'fim' });
   const ultimaSinc = useRef<string | null>(null);
@@ -315,7 +321,7 @@ export function Conversa({
       ultimaSinc.current = new Date().toISOString();
       if (visivelAgora.current) {
         chat.marcarLida(conversa.id);
-        campo.current?.focus();
+        campo.current?.focar();
       }
     })();
     return () => { vivo = false; };
@@ -373,7 +379,7 @@ export function Conversa({
       requestAnimationFrame(() => {
         const el = rolagem.current;
         if (el) el.scrollTop = el.scrollHeight;
-        campo.current?.focus();
+        campo.current?.focar();
       });
     }
     jaVisivel.current = visivel;
@@ -422,7 +428,7 @@ export function Conversa({
         arquivo, nome: arquivo.name || 'arquivo', tipo: arquivo.type || 'application/octet-stream', duracao: null,
       }));
       setAnexos([]);
-      setTexto('');
+      campo.current?.limpar();
       await enviarArquivos(lista, limpo, resposta);
       return;
     }
@@ -441,7 +447,7 @@ export function Conversa({
       resposta: resposta ? citacaoDe(resposta) : null,
       pendente: true,
     };
-    setTexto('');
+    campo.current?.limpar();
     ajuste.current = { tipo: 'fim' };
     setMensagens((m) => [...(m ?? []), temporaria]);
 
@@ -453,7 +459,7 @@ export function Conversa({
     const dados = await res?.json().catch(() => null);
     if (!res?.ok || !dados) {
       setMensagens((m) => (m ?? []).filter((x) => x.id !== temporaria.id));
-      setTexto((t) => t || limpo);
+      if (!textoAtual.current) campo.current?.definir(limpo);
       if (resposta) setRespondendo((r) => r ?? resposta);
       notificar(dados?.erro ?? 'A mensagem não foi enviada. Confira a conexão e tente de novo.', 'erro');
       return;
@@ -502,7 +508,7 @@ export function Conversa({
       links = await pedirLinks(conversa.id, lista);
     } catch (e) {
       temporarias.forEach((t) => { tirar(t.id); soltar(t); });
-      if (legenda) setTexto((t) => t || legenda);
+      if (legenda && !textoAtual.current) campo.current?.definir(legenda);
       notificar((e as Error).message, 'erro');
       return;
     }
@@ -553,7 +559,7 @@ export function Conversa({
       }
       return juntos.slice(0, MAXIMO_ARQUIVOS_POR_ENVIO);
     });
-    campo.current?.focus();
+    campo.current?.focar();
   }
 
   const avisarErro = useCallback((msg: string) => notificar(msg, 'erro'), [notificar]);
@@ -565,109 +571,44 @@ export function Conversa({
 
   /** Põe o emoji onde está o cursor (ou no fim) e devolve o foco ao campo. */
   function inserirEmoji(emoji: string) {
-    const el = campo.current;
-    const inicio = el?.selectionStart ?? texto.length;
-    const fim = el?.selectionEnd ?? texto.length;
-    const novo = texto.slice(0, inicio) + emoji + texto.slice(fim);
-    if (novo.length > TAMANHO_MAXIMO_MENSAGEM) return;
-    setTexto(novo);
-    requestAnimationFrame(() => {
-      if (!el) return;
-      el.focus();
-      const pos = inicio + emoji.length;
-      el.setSelectionRange(pos, pos);
-    });
+    if (texto.length + emoji.length > TAMANHO_MAXIMO_MENSAGEM) return;
+    campo.current?.inserirTexto(emoji);
   }
 
   /**
-   * Formatação no campo: envolve a seleção com as marcas (*negrito*, _itálico_…)
-   * ou, sem seleção, põe as marcas e deixa o cursor no meio. Listas e citação
-   * valem para as linhas selecionadas (de novo, tiram).
+   * Link: com texto selecionado, ele vira o link; sem seleção, entra o próprio
+   * endereço. Com o cursor num link, o botão desfaz o link.
    */
-  function trocarTexto(novo: string, selInicio: number, selFim: number) {
-    if (novo.length > TAMANHO_MAXIMO_MENSAGEM) { notificar(`A mensagem pode ter no máximo ${TAMANHO_MAXIMO_MENSAGEM} caracteres.`, 'erro'); return; }
-    setTexto(novo);
-    requestAnimationFrame(() => {
-      const el = campo.current;
-      if (!el) return;
-      el.focus();
-      el.setSelectionRange(selInicio, selFim);
-    });
-  }
-  function envolver(marca: string, fimMarca = marca) {
-    const el = campo.current;
-    const a = el?.selectionStart ?? texto.length;
-    const b = el?.selectionEnd ?? texto.length;
-    const sel = texto.slice(a, b);
-    // Já está envolvido: tira as marcas.
-    if (sel && texto.slice(a - marca.length, a) === marca && texto.slice(b, b + fimMarca.length) === fimMarca) {
-      trocarTexto(texto.slice(0, a - marca.length) + sel + texto.slice(b + fimMarca.length), a - marca.length, b - marca.length);
-      return;
-    }
-    // Espaços nas pontas ficam fora das marcas (senão a formatação não pega).
-    const ini = sel.length - sel.trimStart().length;
-    const fimEsp = sel.length - sel.trimEnd().length;
-    const meio = sel.trim();
-    const novo = texto.slice(0, a) + sel.slice(0, ini) + marca + meio + fimMarca + sel.slice(sel.length - fimEsp) + texto.slice(b);
-    const p = a + ini + marca.length;
-    trocarTexto(novo, p, p + meio.length);
-  }
-  function porLinha(tipo: 'lista' | 'numerada' | 'citacao') {
-    const el = campo.current;
-    const a = el?.selectionStart ?? texto.length;
-    const b = el?.selectionEnd ?? texto.length;
-    const ini = texto.lastIndexOf('\n', a - 1) + 1;
-    const fimLinha = texto.indexOf('\n', b);
-    const fim = fimLinha === -1 ? texto.length : fimLinha;
-    const linhas = texto.slice(ini, fim).split('\n');
-    const marca = { lista: /^- /, numerada: /^\d+\. /, citacao: /^> / }[tipo];
-    const todas = linhas.every((l) => marca.test(l));
-    const novas = linhas.map((l, i) => {
-      if (todas) return l.replace(marca, '');
-      const limpa = l.replace(/^(- |\d+\. |> )/, '');
-      return (tipo === 'lista' ? '- ' : tipo === 'numerada' ? `${i + 1}. ` : '> ') + limpa;
-    }).join('\n');
-    trocarTexto(texto.slice(0, ini) + novas + texto.slice(fim), ini, ini + novas.length);
-  }
-  function blocoDeCodigo() {
-    const el = campo.current;
-    const a = el?.selectionStart ?? texto.length;
-    const b = el?.selectionEnd ?? texto.length;
-    const sel = texto.slice(a, b);
-    const antes = a > 0 && texto[a - 1] !== '\n' ? '\n' : '';
-    const novo = `${texto.slice(0, a)}${antes}\`\`\`\n${sel}\n\`\`\`${texto.slice(b)}`;
-    const p = a + antes.length + 4;
-    trocarTexto(novo, p, p + sel.length);
-  }
   async function inserirLink() {
-    const el = campo.current;
-    const a = el?.selectionStart ?? texto.length;
-    const b = el?.selectionEnd ?? texto.length;
-    const sel = texto.slice(a, b).trim();
+    const editor = campo.current;
+    if (!editor) return;
+    if (editor.dentroDeLink()) { editor.desfazerLink(); return; }
+    const sel = editor.selecionado().trim();
+    editor.guardarSelecao();
     const endereco = await pedirTexto({
       titulo: 'Inserir link',
-      mensagem: sel ? `O texto "${sel.length > 40 ? `${sel.slice(0, 40)}…` : sel}" vai virar um link.` : 'O endereço aparece clicável na mensagem.',
+      mensagem: sel ? `"${sel.length > 40 ? `${sel.slice(0, 40)}…` : sel}" vai virar um link.` : 'O endereço aparece clicável na mensagem.',
       rotulo: 'Endereço',
       placeholder: 'https://…',
       confirmar: 'Inserir',
       validar: (v) => (/^(https?:\/\/|www\.)\S+\.\S+/i.test(v.trim()) ? null : 'Informe um endereço completo, como https://exemplo.com.br'),
     });
-    if (!endereco) { campo.current?.focus(); return; }
+    if (!endereco) { editor.focar(); return; }
     let url = endereco.trim();
     if (url.toLowerCase().startsWith('www.')) url = `https://${url}`;
-    const trecho = sel ? `[${sel}](${url})` : url;
-    const novo = texto.slice(0, a) + trecho + texto.slice(b);
-    trocarTexto(novo, a + trecho.length, a + trecho.length);
+    editor.linkar(url);
   }
   /** Atalhos de formatação no campo (Ctrl ou ⌘). */
-  function atalhoDeFormato(e: React.KeyboardEvent<HTMLTextAreaElement>): boolean {
+  function atalhoDeFormato(e: React.KeyboardEvent<HTMLDivElement>): boolean {
     if (!(e.ctrlKey || e.metaKey) || e.altKey) return false;
     const k = e.key.toLowerCase();
-    if (k === 'b' && !e.shiftKey) envolver('*');
-    else if (k === 'i' && !e.shiftKey) envolver('_');
-    else if (k === 'x' && e.shiftKey) envolver('~');
-    else if (k === 'e' && !e.shiftKey) envolver('`');
+    const f = campo.current;
+    if (k === 'b' && !e.shiftKey) f?.formatar('negrito');
+    else if (k === 'i' && !e.shiftKey) f?.formatar('italico');
+    else if (k === 'x' && e.shiftKey) f?.formatar('tachado');
+    else if (k === 'e' && !e.shiftKey) f?.formatar('codigo');
     else if (k === 'k' && !e.shiftKey) void inserirLink();
+    else if (k === 'u' && !e.shiftKey) { /* sublinhado não existe no chat */ }
     else return false;
     e.preventDefault();
     return true;
@@ -765,7 +706,7 @@ export function Conversa({
 
   /* Escolheu responder: o cursor já vai para o campo. */
   useEffect(() => {
-    if (respondendo) campo.current?.focus();
+    if (respondendo) campo.current?.focar();
   }, [respondendo]);
 
   async function encaminhar(conversas: string[], pessoas: string[]): Promise<boolean> {
@@ -839,17 +780,13 @@ export function Conversa({
   function comecarEdicao(m: MensagemUI) {
     setRespondendo(null);
     setEditando(m);
-    setTexto(m.texto);
     setSelecionada(null);
-    setTimeout(() => {
-      const el = campo.current;
-      if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
-    }, 0);
+    setTimeout(() => campo.current?.definir(m.texto), 0);
   }
 
   function cancelarEdicao() {
     setEditando(null);
-    setTexto('');
+    campo.current?.limpar();
   }
 
   async function apagar(m: MensagemUI) {
@@ -867,15 +804,6 @@ export function Conversa({
     setMensagens((lista) => (lista ?? []).map((x) => (x.id === dados.id ? dados : x)));
     chat.registrarEnviada(dados);
   }
-
-  /* O campo cresce com o texto até o limite do CSS (max-height). */
-  useLayoutEffect(() => {
-    const el = campo.current;
-    if (!el) return;
-    el.style.height = 'auto';
-    const limite = parseFloat(getComputedStyle(el).maxHeight) || 280;
-    el.style.height = `${Math.min(el.scrollHeight + 2, limite)}px`;
-  }, [texto]);
 
   const blocos = useMemo(() => agrupar(mensagens ?? []), [mensagens]);
   /** As imagens da conversa, na ordem: o visualizador passa de uma para outra. */
@@ -1090,9 +1018,9 @@ export function Conversa({
                   // O clique nos botões não tira o cursor (nem a seleção) do campo.
                   onMouseDown={(e) => e.preventDefault()}
                 >
-                  <button type="button" className="chat-formato" onClick={() => envolver('*')} title="Negrito (Ctrl+B)" aria-label="Negrito"><b>B</b></button>
-                  <button type="button" className="chat-formato" onClick={() => envolver('_')} title="Itálico (Ctrl+I)" aria-label="Itálico"><i>I</i></button>
-                  <button type="button" className="chat-formato" onClick={() => envolver('~')} title="Tachado (Ctrl+Shift+X)" aria-label="Tachado"><s>S</s></button>
+                  <button type="button" className={`chat-formato${ligados.negrito ? ' ativo' : ''}`} aria-pressed={Boolean(ligados.negrito)} onClick={() => campo.current?.formatar('negrito')} title="Negrito (Ctrl+B)" aria-label="Negrito"><b>B</b></button>
+                  <button type="button" className={`chat-formato${ligados.italico ? ' ativo' : ''}`} aria-pressed={Boolean(ligados.italico)} onClick={() => campo.current?.formatar('italico')} title="Itálico (Ctrl+I)" aria-label="Itálico"><i>I</i></button>
+                  <button type="button" className={`chat-formato${ligados.tachado ? ' ativo' : ''}`} aria-pressed={Boolean(ligados.tachado)} onClick={() => campo.current?.formatar('tachado')} title="Tachado (Ctrl+Shift+X)" aria-label="Tachado"><s>S</s></button>
                   <span className="chat-formatos-divisa" aria-hidden />
                   <span className="chat-cor">
                     <button
@@ -1107,13 +1035,21 @@ export function Conversa({
                     </button>
                     {paleta && (
                       <span className="chat-paleta" role="menu" aria-label="Cores do texto">
+                        <button
+                          type="button"
+                          role="menuitem"
+                          className="chat-paleta-cor chat-paleta-sem"
+                          onClick={() => { campo.current?.colorir(null); setPaleta(false); }}
+                          title="Cor normal"
+                          aria-label="Cor normal"
+                        />
                         {CORES_TEXTO.map((c) => (
                           <button
                             key={c.nome}
                             type="button"
                             role="menuitem"
                             className={`chat-paleta-cor fmt-amostra-${c.nome}`}
-                            onClick={() => { envolver(`{{${c.nome}:`, '}}'); setPaleta(false); }}
+                            onClick={() => { campo.current?.colorir(c.nome); setPaleta(false); }}
                             title={c.rotulo}
                             aria-label={c.rotulo}
                           />
@@ -1121,34 +1057,31 @@ export function Conversa({
                       </span>
                     )}
                   </span>
-                  <button type="button" className="chat-formato chat-formato-link" onClick={() => void inserirLink()} title="Inserir link (Ctrl+K)" aria-label="Link">
+                  <button type="button" className={`chat-formato chat-formato-link${ligados.link ? ' ativo' : ''}`} onClick={() => void inserirLink()} title={ligados.link ? 'Tirar o link' : 'Inserir link (Ctrl+K)'} aria-label={ligados.link ? 'Tirar o link' : 'Link'}>
                     <IconeLink size={15} /> <span>Link</span>
                   </button>
-                  <button type="button" className="chat-formato" onClick={() => envolver('`')} title="Código (Ctrl+E)" aria-label="Código"><span className="chat-formato-mono">{'</>'}</span></button>
-                  <button type="button" className="chat-formato" onClick={blocoDeCodigo} title="Bloco de código" aria-label="Bloco de código"><span className="chat-formato-mono">{'{ }'}</span></button>
+                  <button type="button" className={`chat-formato${ligados.codigo ? ' ativo' : ''}`} aria-pressed={Boolean(ligados.codigo)} onClick={() => campo.current?.formatar('codigo')} title="Código (Ctrl+E)" aria-label="Código"><span className="chat-formato-mono">{'</>'}</span></button>
+                  <button type="button" className={`chat-formato${ligados.blocoCodigo ? ' ativo' : ''}`} aria-pressed={Boolean(ligados.blocoCodigo)} onClick={() => campo.current?.formatar('blocoCodigo')} title="Bloco de código" aria-label="Bloco de código"><span className="chat-formato-mono">{'{ }'}</span></button>
                   <span className="chat-formatos-divisa" aria-hidden />
-                  <button type="button" className="chat-formato" onClick={() => porLinha('lista')} title="Lista" aria-label="Lista"><IconeListaPontos size={16} /></button>
-                  <button type="button" className="chat-formato" onClick={() => porLinha('numerada')} title="Lista numerada" aria-label="Lista numerada"><IconeListaNumeros size={16} /></button>
-                  <button type="button" className="chat-formato" onClick={() => porLinha('citacao')} title="Citação" aria-label="Citação"><IconeAspas size={16} /></button>
+                  <button type="button" className={`chat-formato${ligados.lista ? ' ativo' : ''}`} aria-pressed={Boolean(ligados.lista)} onClick={() => campo.current?.formatar('lista')} title="Lista" aria-label="Lista"><IconeListaPontos size={16} /></button>
+                  <button type="button" className={`chat-formato${ligados.numerada ? ' ativo' : ''}`} aria-pressed={Boolean(ligados.numerada)} onClick={() => campo.current?.formatar('numerada')} title="Lista numerada" aria-label="Lista numerada"><IconeListaNumeros size={16} /></button>
+                  <button type="button" className={`chat-formato${ligados.citacao ? ' ativo' : ''}`} aria-pressed={Boolean(ligados.citacao)} onClick={() => campo.current?.formatar('citacao')} title="Citação" aria-label="Citação"><IconeAspas size={16} /></button>
                 </div>
               )}
-              <textarea
+              <EditorMensagem
                 ref={campo}
-                className="chat-campo"
-                rows={1}
+                rotulo="Mensagem"
                 placeholder={anexos.length > 0
                   ? 'Escreva uma legenda (opcional)'
                   : grupo ? `Mensagem para ${titulo}` : `Mensagem para ${titulo.split(' ')[0]}`}
-                value={texto}
-                maxLength={TAMANHO_MAXIMO_MENSAGEM}
-                onChange={(e) => setTexto(e.target.value)}
-                onPaste={(e) => {
-                  const arquivos = Array.from(e.clipboardData.files);
-                  if (arquivos.length === 0 || editando) return;
-                  e.preventDefault();
+                aoMudar={setTexto}
+                aoEstado={setLigados}
+                aoColarArquivos={(arquivos) => {
+                  if (editando) return false;
                   adicionarAnexos(arquivos);
+                  return true;
                 }}
-                onKeyDown={(e) => {
+                aoTeclar={(e) => {
                   if (atalhoDeFormato(e)) return;
                   if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                     e.preventDefault();
@@ -1202,7 +1135,7 @@ export function Conversa({
                 {buscandoGif && <SeletorGif aoEscolher={(g) => void enviarGif(g)} aoFechar={fecharGifs} />}
                 <button
                   className={`btn-icone chat-formatar-botao${formatos ? ' ativo' : ''}`}
-                  onClick={() => { setFormatos((v) => !v); setPaleta(false); requestAnimationFrame(() => campo.current?.focus()); }}
+                  onClick={() => { setFormatos((v) => !v); setPaleta(false); requestAnimationFrame(() => campo.current?.focar()); }}
                   aria-label="Formatação do texto"
                   aria-pressed={formatos}
                   title="Formatação (negrito, itálico, listas, links…)"

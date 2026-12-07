@@ -4606,3 +4606,30 @@ a.chat-arq-nome:hover { text-decoration: underline !important; }
 .fmt-amostra-azul { --cor-claro: #2563eb; }
 .fmt-amostra-roxo { --cor-claro: #9333ea; }
 .fmt-amostra-cinza { --cor-claro: #64748b; }
+
+/* ── Editor do campo de escrever (formatação à vista) ─────────────────── */
+.chat-editor {
+  position: relative; outline: none; cursor: text; white-space: pre-wrap; overflow-wrap: anywhere;
+  -webkit-user-modify: read-write;
+}
+.chat-editor.vazio::before {
+  content: attr(data-placeholder); position: absolute; left: 14px; top: 12px; right: 14px;
+  color: var(--tinta-tenue); pointer-events: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.chat-editor ul, .chat-editor ol { margin: 2px 0; padding-left: 22px; }
+.chat-editor blockquote { margin: 3px 0; padding: 1px 0 1px 10px; border-left: 3px solid var(--borda-forte); color: var(--tinta-media); }
+.chat-editor pre {
+  margin: 4px 0; padding: 8px 10px; border-radius: 8px; white-space: pre-wrap;
+  background: rgba(15, 23, 42, .06); border: 1px solid rgba(15, 23, 42, .08);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px;
+}
+.chat-editor code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .88em;
+  padding: 1px 5px; border-radius: 5px; background: rgba(15, 23, 42, .07); border: 1px solid rgba(15, 23, 42, .08);
+}
+.chat-editor a { color: var(--marca); text-decoration: underline; }
+.chat-paleta-sem { background: var(--superficie); position: relative; overflow: hidden; }
+.chat-paleta-sem::after {
+  content: ''; position: absolute; left: 50%; top: -2px; bottom: -2px; width: 2px; margin-left: -1px;
+  background: #dc2626; transform: rotate(45deg);
+}

@@ -81,16 +81,25 @@ sendo do administrador, em "Detalhes".
 
 ## Formatação do texto
 
-Botão "Aa" mostra a barra (negrito, itálico, tachado, cor do texto, link,
-código, bloco de código, lista, lista numerada, citação); atalhos Ctrl/⌘+B, I, E, K e
-Ctrl/⌘+Shift+X. O texto guarda as marcas no estilo WhatsApp/Slack —
+O campo de escrever é um editor com a formatação à vista
+(`components/chat/EditorMensagem.tsx`, contentEditable + execCommand, sem
+biblioteca): a pessoa seleciona e vê o negrito, a cor ou o link na hora, sem
+marcas. Botão "Aa" mostra a barra (negrito, itálico, tachado, cor do texto,
+link, código, bloco de código, lista, lista numerada, citação); os botões
+acendem conforme o formato onde está o cursor; com o cursor num link, o botão
+de link o desfaz. Atalhos Ctrl/⌘+B, I, E, K e Ctrl/⌘+Shift+X. Enter envia;
+Shift+Enter quebra a linha (numa lista, cria novo item). Colar entra como texto
+simples (formatação de Word/sites não vem junto).
+
+Por baixo, nada mudou para o servidor: a cada alteração o editor vira texto
+com marcas no estilo WhatsApp/Slack (`editorParaMarcas` em `lib/formato.ts`) —
 `*negrito*`, `_itálico_`, `~tachado~`, `` `código` ``, ```` ``` ```` blocos,
-`[texto](https://…)`, `{{verde:texto}}` (cores: vermelho, laranja, verde,
-azul, roxo, cinza — com tons próprios para o balão azul), `- item`, `1. item`, `> citação` — e a tela interpreta
-(`components/chat/TextoFormatado.tsx`), montando elementos React: HTML digitado
-nunca vira elemento. Marcas no meio de palavras (arquivo_final_v2) não
-formatam. Prévias, avisos e citações mostram o texto sem as marcas
-(`lib/formato.ts`).
+`[texto](https://…)`, `{{verde:texto}}` (vermelho, laranja, verde, azul, roxo,
+cinza), `- item`, `1. item`, `> citação` — e é isso que vai para o banco. Para
+editar uma mensagem, `marcasParaHtml` monta de volta o conteúdo formatado
+(tudo escapado). O balão interpreta com `lerBlocos` e monta elementos React:
+HTML digitado nunca vira elemento. Prévias, avisos e citações usam
+`semFormatacao`.
 
 ## GIFs
 
