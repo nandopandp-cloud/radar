@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArquivoIcone } from '@/components/ArquivoIcone';
 import { ModalCompartilhar } from '@/components/ModalCompartilhar';
 import { ModalMover } from '@/components/ModalMover';
+import { ModalEditorTexto } from '@/components/ModalEditorTexto';
+import { ehTextoEditavel, TAMANHO_MAXIMO_TEXTO } from '@/lib/texto';
 import { PopoverAparencia } from '@/components/PopoverAparencia';
 import { PainelArquivo, type AcoesDeEdicao, type Selecao } from '@/components/PainelArquivo';
 import { PermissoesDocumentos } from '@/components/PermissoesDocumentos';
@@ -77,6 +79,8 @@ export function TelaArquivos({ notificar, sessaoId }: { notificar: Notificar; se
   const [podeEditarAlgo, setPodeEditarAlgo] = useState(false);
   const [comigo, setComigo] = useState<CompartilhadoComigo[] | null>(null);
   const [movendo, setMovendo] = useState<Selecao | null>(null);
+  /** Arquivo de texto aberto no editor do Radar. */
+  const [editando, setEditando] = useState<DocumentoUI | null>(null);
   /** Balão rápido de cor e emoji: qual pasta e onde ele abre na tela. */
   const [aparencia, setAparencia] = useState<{ pastaId: string; x: number; y: number } | null>(null);
   /** O que está sendo arrastado dentro da tela (não confundir com arquivos do computador). */
@@ -274,6 +278,12 @@ export function TelaArquivos({ notificar, sessaoId }: { notificar: Notificar; se
     setResultados((l) => l && l.map((d) => (d.id === doc.id ? doc : d)));
     setSelecao((s) => (s?.tipo === 'documento' && s.documento.id === doc.id
       ? { tipo: 'documento', documento: doc } : s));
+  }
+
+  /** Duplo clique: texto abre no editor do Radar; o resto, numa aba nova. */
+  function abrirArquivo(d: DocumentoUI) {
+    if (ehTextoEditavel(d.nome) && d.tamanho <= TAMANHO_MAXIMO_TEXTO) setEditando(d);
+    else window.open(`/api/documentos/${d.id}`, '_blank', 'noopener');
   }
 
   /* ── Ações (só no modo completo) ──────────────────────────────────────── */
@@ -1110,6 +1120,7 @@ export function TelaArquivos({ notificar, sessaoId }: { notificar: Notificar; se
               selecao={selecao}
               aoAbrirPasta={abrirPasta}
               aoSelecionar={setSelecao}
+              aoAbrirArquivo={abrirArquivo}
             />
           ) : vazioNaPasta ? (
             <div className="vazio">
@@ -1138,6 +1149,7 @@ export function TelaArquivos({ notificar, sessaoId }: { notificar: Notificar; se
               selecao={selecao}
               aoAbrirPasta={abrirPasta}
               aoSelecionar={setSelecao}
+              aoAbrirArquivo={abrirArquivo}
             />
           ) : (
             <Tabela
@@ -1152,6 +1164,7 @@ export function TelaArquivos({ notificar, sessaoId }: { notificar: Notificar; se
               aoAbrirPasta={abrirPasta}
               aoSelecionar={setSelecao}
               carregando={carregandoDocs}
+              aoAbrirArquivo={abrirArquivo}
             />
           )}
         </section>
@@ -1171,6 +1184,9 @@ export function TelaArquivos({ notificar, sessaoId }: { notificar: Notificar; se
                   gerir: completo,
                 }
               : { alterar: pode.alterarDocumento(selecao.documento), criarDentro: false, gerir: completo }}
+            aoAbrirNoEditor={selecao.tipo === 'documento' && ehTextoEditavel(selecao.documento.nome)
+              && selecao.documento.tamanho <= TAMANHO_MAXIMO_TEXTO
+              ? setEditando : null}
           />
         )}
       </div>
@@ -1201,6 +1217,19 @@ export function TelaArquivos({ notificar, sessaoId }: { notificar: Notificar; se
           ancora={{ x: aparencia.x, y: aparencia.y }}
           aoMudar={(m) => personalizar(porId.get(aparencia.pastaId)!, m)}
           aoFechar={() => setAparencia(null)}
+        />
+      )}
+
+      {editando && (
+        <ModalEditorTexto
+          documento={editando}
+          notificar={notificar}
+          aoFechar={() => setEditando(null)}
+          aoSalvar={({ tamanho, modificadoEm }) => {
+            const atualizado = { ...editando, tamanho, modificadoEm };
+            setEditando(atualizado);
+            trocarDocumento(atualizado);
+          }}
         />
       )}
 
@@ -1364,8 +1393,9 @@ function SeloCompartilhado({ quantos }: { quantos: number }) {
 
 function Tabela({
   pastas, documentos, mostrarLocal, caminhoDe, arraste, aoAparencia, pode, selecao, aoAbrirPasta,
-  aoSelecionar, carregando,
+  aoSelecionar, carregando, aoAbrirArquivo,
 }: {
+  aoAbrirArquivo: (d: DocumentoUI) => void;
   pastas: PastaUI[];
   documentos: DocumentoUI[];
   mostrarLocal: boolean;
@@ -1439,7 +1469,7 @@ function Tabela({
               key={d.id}
               className={`linha-clicavel${selecao?.tipo === 'documento' && selecao.documento.id === d.id ? ' arq-linha-ativa' : ''}`}
               onClick={() => aoSelecionar({ tipo: 'documento', documento: d })}
-              onDoubleClick={() => window.open(`/api/documentos/${d.id}`, '_blank', 'noopener')}
+              onDoubleClick={() => aoAbrirArquivo(d)}
               draggable={Boolean(arraste) && pode.alterarDocumento(d)}
               onDragStart={arraste ? (e) => arraste.comecar(e, { tipo: 'documento', documento: d }) : undefined}
               onDragEnd={arraste?.terminar}
@@ -1484,8 +1514,9 @@ function Tabela({
 /* ══ Compartilhados comigo ═══════════════════════════════════════════════ */
 
 function ListaComigo({
-  rotuloPor, itens, selecao, aoAbrirPasta, aoSelecionar,
+  rotuloPor, itens, selecao, aoAbrirPasta, aoSelecionar, aoAbrirArquivo,
 }: {
+  aoAbrirArquivo: (d: DocumentoUI) => void;
   rotuloPor: string;
   itens: CompartilhadoComigo[] | null;
   selecao: Selecao | null;
@@ -1549,7 +1580,7 @@ function ListaComigo({
               key={`d-${i.documento.id}`}
               className={`linha-clicavel${selecao?.tipo === 'documento' && selecao.documento.id === i.documento.id ? ' arq-linha-ativa' : ''}`}
               onClick={() => aoSelecionar({ tipo: 'documento', documento: i.documento })}
-              onDoubleClick={() => window.open(`/api/documentos/${i.documento.id}`, '_blank', 'noopener')}
+              onDoubleClick={() => aoAbrirArquivo(i.documento)}
             >
               <td>
                 <span className="arq-nome-celula">
@@ -1581,8 +1612,9 @@ function ListaComigo({
 /* ══ Grade ═══════════════════════════════════════════════════════════════ */
 
 function Grade({
-  pastas, documentos, arraste, aoAparencia, pode, selecao, aoAbrirPasta, aoSelecionar,
+  pastas, documentos, arraste, aoAparencia, pode, selecao, aoAbrirPasta, aoSelecionar, aoAbrirArquivo,
 }: {
+  aoAbrirArquivo: (d: DocumentoUI) => void;
   pastas: PastaUI[];
   documentos: DocumentoUI[];
   arraste: Arraste | null;
@@ -1637,7 +1669,7 @@ function Grade({
           key={d.id}
           className={`arq-cartao${selecao?.tipo === 'documento' && selecao.documento.id === d.id ? ' ativo' : ''}`}
           onClick={() => aoSelecionar({ tipo: 'documento', documento: d })}
-          onDoubleClick={() => window.open(`/api/documentos/${d.id}`, '_blank', 'noopener')}
+          onDoubleClick={() => aoAbrirArquivo(d)}
           draggable={Boolean(arraste) && pode.alterarDocumento(d)}
           onDragStart={arraste ? (e) => arraste.comecar(e, { tipo: 'documento', documento: d }) : undefined}
           onDragEnd={arraste?.terminar}

@@ -62,6 +62,7 @@ export function PainelArquivo({
   aoAbrirPasta,
   edicao: acoes,
   permite,
+  aoAbrirNoEditor,
 }: {
   selecao: Selecao;
   /** Pastas acima do item, da raiz visível até a que o contém. */
@@ -71,6 +72,8 @@ export function PainelArquivo({
   aoAbrirPasta: (id: string) => void;
   edicao: AcoesDeEdicao | null;
   permite: Permite;
+  /** Arquivos de texto: abre no editor do Radar. Nulo para os demais. */
+  aoAbrirNoEditor: ((d: DocumentoUI) => void) | null;
 }) {
   // Sem nenhuma permissão, o painel é só de leitura.
   const edicao = acoes && (permite.alterar || permite.criarDentro || permite.gerir) ? acoes : null;
@@ -236,8 +239,16 @@ export function PainelArquivo({
           </>
         ) : (
           <>
+            {aoAbrirNoEditor && (
+              <button
+                className="btn btn-primario btn-bloco"
+                onClick={() => aoAbrirNoEditor(selecao.documento)}
+              >
+                <IconeLapis size={16} /> {permite.alterar ? 'Editar aqui no Radar' : 'Ler aqui no Radar'}
+              </button>
+            )}
             <a
-              className="btn btn-primario btn-bloco"
+              className={`btn ${aoAbrirNoEditor ? 'btn-secundario' : 'btn-primario'} btn-bloco`}
               href={`/api/documentos/${selecao.documento.id}`}
               target="_blank"
               rel="noopener"

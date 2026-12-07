@@ -91,6 +91,14 @@ export async function gravarNoBucket(chave: string, bytes: Uint8Array, tipo: str
   if (!res.ok) throw new Error(`R2 respondeu ${res.status} ao gravar o arquivo.`);
 }
 
+/** O conteúdo do objeto, ou null se ele não existe. Para arquivos pequenos (editor de texto). */
+export async function lerDoBucket(chave: string): Promise<Uint8Array | null> {
+  const res = await conectar().cliente.fetch(urlDe(chave).toString(), { method: 'GET' });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`R2 respondeu ${res.status} ao ler o arquivo.`);
+  return new Uint8Array(await res.arrayBuffer());
+}
+
 export async function apagarDoBucket(chave: string) {
   const res = await conectar().cliente.fetch(urlDe(chave).toString(), { method: 'DELETE' });
   if (!res.ok && res.status !== 404) {

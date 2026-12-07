@@ -3732,3 +3732,37 @@ tr.arq-alvo > td { box-shadow: none; }
   font-size: 11.5px; font-weight: 600; color: var(--marca); background: var(--marca-clara);
   border-radius: 999px; padding: 1px 8px; margin-left: 4px;
 }
+
+/* ── Documentos: editor de texto ──────────────────────────────────────── */
+.editor-modal {
+  position: fixed; z-index: 51;
+  top: 50%; left: 50%; transform: translate(-50%, -50%);
+  width: min(1100px, calc(100vw - 32px)); height: min(820px, calc(100vh - 48px));
+  display: flex; flex-direction: column;
+  background: var(--superficie); border-radius: 16px;
+  box-shadow: 0 24px 60px rgba(15, 23, 42, .25); overflow: hidden;
+}
+.editor-topo {
+  display: flex; align-items: center; gap: 10px;
+  padding: 12px 14px 12px 18px; border-bottom: 1px solid var(--borda);
+}
+.editor-nome { flex: 1; min-width: 0; }
+.editor-titulo {
+  font-size: 15px; font-weight: 700; color: var(--tinta);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.editor-sub { font-size: 12px; color: var(--tinta-suave); margin-top: 2px; }
+.editor-campo {
+  flex: 1; width: 100%; resize: none; border: none; outline: none;
+  padding: 16px 18px; font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  font-size: 13.5px; line-height: 1.55; color: var(--tinta); background: var(--superficie);
+  tab-size: 4;
+}
+.editor-campo[readonly] { background: #f8fafc; }
+.editor-rodape {
+  display: flex; gap: 18px; padding: 8px 18px; border-top: 1px solid var(--borda);
+  font-size: 12px; color: var(--tinta-suave);
+}
+@media (max-width: 720px) {
+  .editor-modal { width: 100vw; height: 100dvh; border-radius: 0; }
+}
