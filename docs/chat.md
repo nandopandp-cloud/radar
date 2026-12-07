@@ -49,6 +49,13 @@ Liberado para toda a equipe em 08/12/2026 (Pusher configurado, `CHAT_PARA_TODOS=
 - Apagar a mensagem ou o grupo tira o arquivo do R2 na hora; o cron diário
   apaga o que sobrar sem mensagem (envio abandonado, conversa apagada).
 
+## Imagens
+
+Clicar numa imagem abre o visualizador por cima do Radar (Ctrl/Cmd+clique ainda
+abre numa aba): zoom pelos botões, roda do mouse, duplo clique ou pinça no
+celular; arrastar quando ampliada; girar 90°; baixar; setas (e ← →) para as
+outras imagens da conversa. Atalhos: + − 0, R / Shift+R, Esc.
+
 ## Status
 
 Cada pessoa escolhe no topo da lista de conversas: Disponível, Ocupado, Em

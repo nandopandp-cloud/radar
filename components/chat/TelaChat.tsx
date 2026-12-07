@@ -9,6 +9,7 @@ import {
 } from '@/components/icones';
 import { ReacoesMensagem } from '@/components/chat/ReacoesMensagem';
 import { SeletorEmoji } from '@/components/chat/SeletorEmoji';
+import { VisualizadorImagem } from '@/components/chat/VisualizadorImagem';
 import { ComStatus, PontoStatus, SeletorStatus } from '@/components/chat/StatusChat';
 import {
   ArquivoNaMensagem, pedirLinks, subirAoR2, useGravador, type ArquivoParaEnviar,
@@ -590,6 +591,12 @@ function Conversa({
   }, [texto]);
 
   const blocos = useMemo(() => agrupar(mensagens ?? []), [mensagens]);
+  /** As imagens da conversa, na ordem: o visualizador passa de uma para outra. */
+  const [imagemAberta, setImagemAberta] = useState<string | null>(null);
+  const imagens = useMemo(
+    () => (mensagens ?? []).filter((x) => x.arquivo && ehImagem(x.arquivo) && !x.pendente && !x.apagada),
+    [mensagens],
+  );
   const titulo = tituloDaConversa(conversa, meuId);
   const podeMandar = Boolean(texto.trim()) || anexos.length > 0 || Boolean(editando?.arquivo);
 
@@ -677,6 +684,7 @@ function Conversa({
                 meuId={meuId}
                 avatarDe={chat.avatarDe}
                 aoReagir={(emoji) => void reagir(b.mensagem, emoji)}
+                aoAbrirImagem={() => setImagemAberta(b.mensagem.id)}
               />
             )}
           </Fragment>
@@ -825,6 +833,10 @@ function Conversa({
         </div>
       )}
 
+      {imagemAberta && imagens.length > 0 && (
+        <VisualizadorImagem imagens={imagens} inicial={imagemAberta} aoFechar={() => setImagemAberta(null)} />
+      )}
+
       {detalhes && grupo && (
         <ModalGrupo conversa={conversa} notificar={notificar} aoFechar={() => setDetalhes(false)} />
       )}
@@ -834,7 +846,7 @@ function Conversa({
 
 function Balao({
   m, minha, grupo, continua, selecionada, avatar, meuId, avatarDe, aoSelecionar, aoEditar, aoApagar, aoReagir,
-  aoCarregarImagem,
+  aoCarregarImagem, aoAbrirImagem,
 }: {
   m: MensagemUI;
   minha: boolean;
@@ -849,6 +861,7 @@ function Balao({
   aoApagar: () => void;
   aoReagir: (emoji: string) => void;
   aoCarregarImagem: (el: HTMLElement) => void;
+  aoAbrirImagem: () => void;
 }) {
   const podeReagir = m.tipo === 'TEXTO' && !m.apagada && !m.pendente;
   const comAcoes = minha && !m.apagada && !m.pendente;
@@ -873,7 +886,7 @@ function Balao({
             <div className="chat-texto">Mensagem apagada</div>
           ) : (
             <>
-              {m.arquivo && <ArquivoNaMensagem m={m} aoCarregarImagem={aoCarregarImagem} />}
+              {m.arquivo && <ArquivoNaMensagem m={m} aoCarregarImagem={aoCarregarImagem} aoAbrirImagem={aoAbrirImagem} />}
               {m.texto && <div className={`chat-texto${soEmoji(m.texto) ? ' so-emoji' : ''}`}>{comLinks(m.texto)}</div>}
             </>
           )}

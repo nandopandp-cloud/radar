@@ -148,7 +148,14 @@ export function urlDoArquivo(m: MensagemUI, baixar = false): string {
   return `/api/chat/arquivos/${m.id}${baixar ? '?baixar=1' : ''}`;
 }
 
-export function ArquivoNaMensagem({ m, aoCarregarImagem }: { m: MensagemUI; aoCarregarImagem: (el: HTMLElement) => void }) {
+export function ArquivoNaMensagem({
+  m, aoCarregarImagem, aoAbrirImagem,
+}: {
+  m: MensagemUI;
+  aoCarregarImagem: (el: HTMLElement) => void;
+  /** Abre a imagem no visualizador do Radar (Ctrl/Cmd+clique ainda abre numa aba). */
+  aoAbrirImagem?: () => void;
+}) {
   const a = m.arquivo!;
   const enviando = m.pendente && m.progresso !== undefined && m.progresso < 1;
 
@@ -169,7 +176,12 @@ export function ArquivoNaMensagem({ m, aoCarregarImagem }: { m: MensagemUI; aoCa
         href={m.pendente ? undefined : urlDoArquivo(m)}
         target="_blank"
         rel="noopener noreferrer"
-        onClick={(e) => e.stopPropagation()}
+        onClick={(e) => {
+          e.stopPropagation();
+          if (m.pendente || !aoAbrirImagem || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+          e.preventDefault();
+          aoAbrirImagem();
+        }}
         title={a.nome}
       >
         {/* eslint-disable-next-line @next/next/no-img-element */}
