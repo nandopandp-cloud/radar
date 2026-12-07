@@ -134,6 +134,12 @@ aberta. Cabem tantas quanto a largura da tela permite; as que sobram ficam
 guardadas e voltam quando abrir espaço (até 6). As janelas abertas ficam em
 `localStorage` (`radar:chat-janelas`) e voltam ao recarregar.
 
+Arrastar pelo cabeçalho solta a janela onde a pessoa quiser (fica por cima da
+bandeja, guardada com a posição); clique simples no cabeçalho, sem arrastar,
+continua minimizando/abrindo. Clicar numa janela solta a traz para a frente; o
+botão "Encaixar de volta" a devolve à fila de baixo. A posição é ajustada para
+a janela nunca sair da tela (inclusive quando a tela muda de tamanho).
+
 Cada janela também maximiza (quase a tela toda, por cima da bandeja e das
 outras; uma de cada vez) e volta ao tamanho normal.
 

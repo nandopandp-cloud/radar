@@ -4440,7 +4440,15 @@ a.chat-arq-nome:hover { text-decoration: underline !important; }
 }
 @keyframes chat-janela-surgir { from { opacity: 0; transform: translateY(18px); } }
 .chat-janela .chat-conversa { flex: 1; }
-.chat-janela .chat-conversa-topo { padding: 9px 8px 9px 12px; gap: 9px; cursor: pointer; }
+.chat-janela .chat-conversa-topo { padding: 9px 8px 9px 12px; gap: 9px; cursor: grab; user-select: none; touch-action: none; }
+.chat-janela.maximizada .chat-conversa-topo { cursor: default; }
+/* Arrastando: segue o ponteiro sem atraso, um pouco "levantada". */
+.chat-janela.arrastando {
+  transition: none !important; animation: none; cursor: grabbing;
+  box-shadow: 0 28px 70px rgba(15, 23, 42, .28), 0 0 0 2px rgba(37, 99, 235, .35);
+}
+.chat-janela.arrastando .chat-conversa-topo { cursor: grabbing; }
+.chat-janela.solta { transition: height .28s cubic-bezier(.22, 1, .36, 1); }
 .chat-janela .chat-voltar { display: none !important; }
 .chat-janela .chat-conversa-titulo { font-size: 14px; }
 .chat-janela .chat-mensagens { padding: 10px 10px 6px; }
@@ -4469,7 +4477,7 @@ a.chat-arq-nome:hover { text-decoration: underline !important; }
 
 /* Janela maximizada: quase a tela toda, por cima da bandeja e das outras. */
 .chat-janela.maximizada {
-  z-index: 49; height: calc(100dvh - 40px);
+  z-index: 60 !important; height: calc(100dvh - 40px);
   transition: height .3s cubic-bezier(.22, 1, .36, 1), width .3s cubic-bezier(.22, 1, .36, 1), right .3s cubic-bezier(.22, 1, .36, 1);
   box-shadow: 0 30px 80px rgba(15, 23, 42, .3), 0 2px 8px rgba(15, 23, 42, .1);
 }

@@ -45,6 +45,10 @@ type Contexto = {
   minimizarJanela: (id: string, minimizada: boolean) => void;
   /** Uma janela de cada vez pode ocupar quase a tela toda. */
   maximizarJanela: (id: string, maximizada: boolean) => void;
+  /** Solta a janela numa posição (arrastada) ou, com null, encaixa de volta na fila de baixo. */
+  moverJanela: (id: string, posicao: { x: number; y: number } | null) => void;
+  /** Traz a janela para a frente das outras soltas. */
+  trazerJanela: (id: string) => void;
   /** Quantas janelas cabem na tela agora (as demais ficam guardadas, sem aparecer). */
   setLimiteJanelas: (n: number) => void;
   limiteJanelas: number;
@@ -90,7 +94,15 @@ const CHAVE_AMPLA = 'radar:chat-ampla';
 /** Guardadas no máximo (as que não cabem na tela ficam escondidas até sobrar espaço). */
 const MAXIMO_JANELAS = 6;
 
-export type JanelaChat = { id: string; minimizada: boolean; maximizada?: boolean };
+export type JanelaChat = {
+  id: string;
+  minimizada: boolean;
+  maximizada?: boolean;
+  /** Arrastada pela pessoa: fica nesta posição (canto de cima à esquerda), fora da fila de baixo. */
+  solta?: { x: number; y: number } | null;
+  /** Quando veio para a frente por último (ordem entre as soltas). */
+  frente?: number;
+};
 const CHAVE_SOM = 'radar:chat-som';
 
 export function ProvedorChat({
@@ -167,7 +179,13 @@ export function ProvedorChat({
       if (Array.isArray(salvas)) {
         setJanelasEstado(salvas
           .filter((j): j is JanelaChat => typeof j?.id === 'string')
-          .map((j) => ({ id: j.id, minimizada: Boolean(j.minimizada), maximizada: Boolean(j.maximizada) && !j.minimizada }))
+          .map((j) => ({
+            id: j.id,
+            minimizada: Boolean(j.minimizada),
+            maximizada: Boolean(j.maximizada) && !j.minimizada,
+            solta: j.solta && Number.isFinite(j.solta.x) && Number.isFinite(j.solta.y) ? { x: j.solta.x, y: j.solta.y } : null,
+            frente: Number(j.frente) || 0,
+          }))
           .slice(0, MAXIMO_JANELAS));
       }
     } catch { /* sem armazenamento */ }
@@ -181,7 +199,11 @@ export function ProvedorChat({
   }, []);
   const abrirJanela = useCallback((id: string) => {
     // Vem para a frente (perto da bandeja) e aberta; a mais antiga sai se passar do máximo.
-    setJanelas((atual) => [{ id, minimizada: false }, ...atual.filter((j) => j.id !== id)]);
+    // Se já estava solta, continua onde a pessoa a deixou (só vem para a frente).
+    setJanelas((atual) => {
+      const antes = atual.find((j) => j.id === id);
+      return [{ ...antes, id, minimizada: false, frente: Date.now() }, ...atual.filter((j) => j.id !== id)];
+    });
   }, [setJanelas]);
   const fecharJanela = useCallback((id: string) => {
     setJanelas((atual) => atual.filter((j) => j.id !== id));
@@ -194,6 +216,20 @@ export function ProvedorChat({
     setJanelas((atual) => atual.map((j) => (j.id === id
       ? { ...j, maximizada, minimizada: maximizada ? false : j.minimizada }
       : { ...j, maximizada: false })));
+  }, [setJanelas]);
+  const moverJanela = useCallback((id: string, posicao: { x: number; y: number } | null) => {
+    setJanelas((atual) => atual.map((j) => (j.id === id
+      ? { ...j, solta: posicao ? { x: Math.round(posicao.x), y: Math.round(posicao.y) } : null, maximizada: false, frente: Date.now() }
+      : j)));
+  }, [setJanelas]);
+  const trazerJanela = useCallback((id: string) => {
+    setJanelas((atual) => {
+      const j = atual.find((x) => x.id === id);
+      if (!j?.solta) return atual; // as encaixadas não se sobrepõem: nada a fazer
+      const maior = Math.max(0, ...atual.map((x) => x.frente ?? 0));
+      if ((j.frente ?? 0) === maior) return atual;
+      return atual.map((x) => (x.id === id ? { ...x, frente: Date.now() } : x));
+    });
   }, [setJanelas]);
   const abrirConversa = useCallback((id: string) => {
     if (modoJanelas) abrirJanela(id);
@@ -233,7 +269,10 @@ export function ProvedorChat({
     if (document.visibilityState !== 'visible') return false;
     if (e.telaAberta && !e.modoJanelas && e.aberta === conversaId) return true;
     // Janela à vista: aberta (não minimizada) e entre as que cabem na tela.
-    return e.computador && e.janelas.slice(0, e.limiteJanelas).some((j) => j.id === conversaId && !j.minimizada);
+    // Soltas aparecem sempre; as encaixadas, só as que cabem na fila.
+    const encaixadas = e.janelas.filter((j) => !j.solta).slice(0, e.limiteJanelas);
+    return e.computador && [...encaixadas, ...e.janelas.filter((j) => j.solta)]
+      .some((j) => j.id === conversaId && !j.minimizada);
   }, []);
 
   const avisarNova = useCallback((c: ConversaUI, m: MensagemUI) => {
@@ -456,10 +495,11 @@ export function ProvedorChat({
     ativo, meuId, tempoReal, conversas, naoLidas, pessoas, avatarDe, aberta, setAberta, bandeja, setBandeja,
     som, setSom, recarregar, guardarConversa, tirarConversa, registrarEnviada, marcarLida, ouvir,
     statusDe, meuStatus, setMeuStatus,
-    abrirConversa, janelas, fecharJanela, minimizarJanela, maximizarJanela, setLimiteJanelas, limiteJanelas, computador, ampla, setAmpla,
+    abrirConversa, janelas, fecharJanela, minimizarJanela, maximizarJanela, moverJanela, trazerJanela, setLimiteJanelas, limiteJanelas, computador, ampla, setAmpla,
   }), [ativo, meuId, conversas, naoLidas, pessoas, avatarDe, aberta, bandeja, setBandeja, som, setSom, recarregar, guardarConversa,
     tirarConversa, registrarEnviada, marcarLida, ouvir, statusDe, meuStatus, setMeuStatus,
-    abrirConversa, janelas, fecharJanela, minimizarJanela, maximizarJanela, limiteJanelas, computador, ampla, setAmpla]);
+    abrirConversa, janelas, fecharJanela, minimizarJanela, maximizarJanela, moverJanela, trazerJanela, limiteJanelas, computador, ampla,
+    setAmpla]);
 
   return <Ctx.Provider value={valor}>{children}</Ctx.Provider>;
 }

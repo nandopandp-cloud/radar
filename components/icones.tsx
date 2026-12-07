@@ -494,6 +494,14 @@ export const IconeEnviar = ({ size = 19, className }: P) => (
   </svg>
 );
 
+/** Janela descendo para a fila de baixo — encaixar de volta a janela solta do chat. */
+export const IconeEncaixar = ({ size = 19, className }: P) => (
+  <svg {...base(size)} className={className}>
+    <rect x="4" y="4" width="16" height="16" rx="2.5" />
+    <path d="M4 15.5h16M12 7.5v5m0 0-2.2-2.2M12 12.5l2.2-2.2" />
+  </svg>
+);
+
 /** Lista com marcadores — formatação do chat. */
 export const IconeListaPontos = ({ size = 19, className }: P) => (
   <svg {...base(size)} className={className}>
