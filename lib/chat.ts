@@ -86,6 +86,8 @@ export type MensagemUI = {
   apagada: boolean;
   /** Nulo em mensagem só de texto (e depois de apagada). */
   arquivo: ArquivoChat | null;
+  /** Veio de outra conversa pelo "Encaminhar". */
+  encaminhada?: boolean;
   /** A mensagem que esta responde, quando for resposta. */
   resposta?: CitacaoUI | null;
   /** Vazia em mensagem sem reação (e depois de apagada). */
@@ -147,6 +149,9 @@ export function nomeDoStatus(s: StatusChat): string {
 export const CANAL_PRESENCA = 'presence-radar-chat';
 /** Evento no canal de presença: alguém trocou o status. */
 export const EVENTO_STATUS = 'status';
+
+/** Para quantas conversas dá para encaminhar uma mensagem de uma vez. */
+export const MAXIMO_DESTINOS_ENCAMINHAR = 10;
 
 /** Eventos que o servidor manda pelo canal de tempo real de cada pessoa. */
 export const EVENTO_MENSAGEM = 'mensagem';

@@ -612,6 +612,8 @@ model Mensagem {
   /// Segundos do áudio gravado no chat; nulo nos demais arquivos.
   audioDuracao   Int?
   reacoes        ReacaoMensagem[]
+  /// Encaminhada de outra conversa: o balão mostra "Encaminhada".
+  encaminhada    Boolean    @default(false)
   /// Resposta a outra mensagem da mesma conversa (o balão mostra o trecho citado).
   respostaAId    String?
   respostaA      Mensagem?  @relation("RespostaMensagem", fields: [respostaAId], references: [id], onDelete: SetNull)

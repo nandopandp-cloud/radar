@@ -57,6 +57,15 @@ mostra o trecho citado; clicar nele rola até a original e a destaca. Vale para
 texto, arquivo e áudio. A resposta guarda `Mensagem.respostaAId` (só da mesma
 conversa); se a original for apagada, a citação vira "Mensagem apagada".
 
+## Encaminhar
+
+"Encaminhar" fica na barra da mensagem. Abre a escolha de destinos (conversas
+que a pessoa já tem e, embaixo, quem ainda não tem conversa com ela; até 10 de
+uma vez). Cada destino recebe uma mensagem nova, de quem encaminhou, com o
+selo "Encaminhada" (`Mensagem.encaminhada`). Arquivo e áudio ganham a própria
+cópia no R2 (CopyObject), então apagar a original não afeta as encaminhadas.
+Só encaminha quem participa da conversa de origem.
+
 ## Imagens
 
 Clicar numa imagem abre o visualizador por cima do Radar (Ctrl/Cmd+clique ainda

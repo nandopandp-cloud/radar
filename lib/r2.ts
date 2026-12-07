@@ -6,7 +6,7 @@ import { AwsClient } from 'aws4fetch';
  * gerado aqui, depois de o Radar conferir a permissão.
  */
 
-type Conexao = { cliente: AwsClient; base: string };
+type Conexao = { cliente: AwsClient; base: string; bucket: string };
 let conexao: Conexao | null = null;
 
 function conectar(): Conexao {
@@ -28,6 +28,7 @@ function conectar(): Conexao {
       region: 'auto',
     }),
     base: `https://${conta}.r2.cloudflarestorage.com/${bucket}`,
+    bucket,
   };
   return conexao;
 }
@@ -97,6 +98,16 @@ export async function lerDoBucket(chave: string): Promise<Uint8Array | null> {
   if (res.status === 404) return null;
   if (!res.ok) throw new Error(`R2 respondeu ${res.status} ao ler o arquivo.`);
   return new Uint8Array(await res.arrayBuffer());
+}
+
+/** Copia um objeto dentro do próprio bucket, sem baixar nem subir de novo. */
+export async function copiarNoBucket(origem: string, destino: string) {
+  const { cliente, bucket } = conectar();
+  const res = await cliente.fetch(urlDe(destino).toString(), {
+    method: 'PUT',
+    headers: { 'x-amz-copy-source': `/${bucket}/${origem.split('/').map(encodeURIComponent).join('/')}` },
+  });
+  if (!res.ok) throw new Error(`R2 respondeu ${res.status} ao copiar o arquivo.`);
 }
 
 export async function apagarDoBucket(chave: string) {

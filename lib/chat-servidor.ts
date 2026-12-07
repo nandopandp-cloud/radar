@@ -5,10 +5,10 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { sessaoAtual, type Sessao } from '@/lib/auth';
 import { limparNome, limparTipo, TAMANHO_MAXIMO, TAMANHO_MAXIMO_TEXTO } from '@/lib/anexos';
-import { apagarDoBucket, listarNoBucket, tamanhoNoBucket } from '@/lib/r2';
+import { apagarDoBucket, copiarNoBucket, listarNoBucket, tamanhoNoBucket } from '@/lib/r2';
 import {
   canalDoUsuario, DURACAO_MAXIMA_AUDIO, EVENTO_CONVERSA, EVENTO_MENSAGEM,
-  type CitacaoUI, type ConversaUI, descricaoDoArquivo, type MensagemUI, type ReacaoUI,
+  chaveDireta, type CitacaoUI, type ConversaUI, descricaoDoArquivo, type MensagemUI, type ReacaoUI,
 } from '@/lib/chat';
 
 /* ── Quem usa o chat ───────────────────────────────────────────────────── */
@@ -76,6 +76,7 @@ export const SELECAO_MENSAGEM = {
   arquivoTipo: true,
   arquivoTamanho: true,
   audioDuracao: true,
+  encaminhada: true,
   autor: { select: { nome: true } },
   respostaA: {
     select: {
@@ -110,6 +111,7 @@ export function mensagemUI(m: MensagemBanco): MensagemUI {
         duracao: m.audioDuracao,
       }
       : null,
+    encaminhada: m.encaminhada,
     reacoes: m.apagadaEm ? [] : agruparReacoes(m.reacoes),
     resposta: m.respostaA && !m.apagadaEm ? citacao(m.respostaA) : null,
   };
@@ -231,6 +233,16 @@ export function novaChaveChat(conversaId: string, usuarioId: string): string {
   return `${PREFIXO_CHAT}${conversaId}/${usuarioId}/${randomUUID()}`;
 }
 
+/**
+ * Cópia do arquivo para a pasta de outra conversa (encaminhar). Cada mensagem
+ * tem o próprio objeto: apagar a original não leva a cópia junto.
+ */
+export async function copiarArquivoChat(origem: string, conversaId: string, usuarioId: string): Promise<string> {
+  const destino = novaChaveChat(conversaId, usuarioId);
+  await copiarNoBucket(origem, destino);
+  return destino;
+}
+
 export type ArquivoConfirmado = {
   chave: string; nome: string; tipo: string; tamanho: number; duracao: number | null;
 };
@@ -311,6 +323,46 @@ export async function limparOrfaosChat(): Promise<number> {
   const orfas = antigos.filter((c) => !usadas.has(c)).slice(0, MAXIMO_POR_LIMPEZA);
   for (const chave of orfas) await apagarDoBucket(chave);
   return orfas.length;
+}
+
+/**
+ * A conversa direta entre duas pessoas, criada se ainda não existe. Null se a
+ * outra pessoa não existe, está inativa ou é a própria.
+ */
+export async function conversaDiretaCom(eu: string, outro: string): Promise<string | null> {
+  if (!outro || outro === eu) return null;
+  const existe = await prisma.usuario.findFirst({ where: { id: outro, ativo: true }, select: { id: true } });
+  if (!existe) return null;
+  const chave = chaveDireta(eu, outro);
+  const achada = await prisma.conversa.findUnique({ where: { chaveDireta: chave }, select: { id: true } });
+  if (achada) return achada.id;
+  try {
+    const nova = await prisma.conversa.create({
+      data: {
+        tipo: 'DIRETA',
+        chaveDireta: chave,
+        criadaPorId: eu,
+        participantes: { create: [{ usuarioId: eu }, { usuarioId: outro }] },
+      },
+      select: { id: true },
+    });
+    return nova.id;
+  } catch (e) {
+    // Os dois abriram a conversa ao mesmo tempo: fica a que chegou primeiro.
+    if (!(e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002')) throw e;
+    return (await prisma.conversa.findUnique({ where: { chaveDireta: chave }, select: { id: true } }))?.id ?? null;
+  }
+}
+
+/** Depois de gravar uma mensagem: sobe a conversa na lista e marca como lida para quem escreveu. */
+export async function registrarNaConversa(conversaId: string, autorId: string, quando: Date) {
+  await prisma.$transaction([
+    prisma.conversa.update({ where: { id: conversaId }, data: { ultimaEm: quando } }),
+    prisma.participanteConversa.update({
+      where: { conversaId_usuarioId: { conversaId, usuarioId: autorId } },
+      data: { lidaAte: quando },
+    }),
+  ]);
 }
 
 /* ── Tempo real (Pusher) ───────────────────────────────────────────────── */

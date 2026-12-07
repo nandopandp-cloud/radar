@@ -4,7 +4,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { Avatar } from '@/components/Avatar';
 import { useDialogo } from '@/components/Dialogo';
 import {
-  IconeBalao, IconeBusca, IconeClipe, IconeEquipe, IconeMandar, IconeResponder, IconeEsquerda, IconeLapis, IconeLixeira,
+  IconeBalao, IconeBusca, IconeClipe, IconeEquipe, IconeEncaminhar, IconeMandar, IconeResponder, IconeEsquerda, IconeLapis, IconeLixeira,
   IconeEmoji, IconeMais, IconeMicrofone, IconeUsuarioMais, IconeX,
 } from '@/components/icones';
 import { ReacoesMensagem } from '@/components/chat/ReacoesMensagem';
@@ -14,6 +14,7 @@ import { ComStatus, PontoStatus, SeletorStatus } from '@/components/chat/StatusC
 import {
   ArquivoNaMensagem, pedirLinks, subirAoR2, useGravador, type ArquivoParaEnviar,
 } from '@/components/chat/AnexosChat';
+import { ModalEncaminhar } from '@/components/chat/ModalEncaminhar';
 import { ModalGrupo } from '@/components/chat/ModalGrupo';
 import { ModalPessoas } from '@/components/chat/ModalPessoas';
 import { useChat, type AvisoChat } from '@/components/chat/ProvedorChat';
@@ -206,6 +207,8 @@ function Conversa({
   const [editando, setEditando] = useState<MensagemUI | null>(null);
   /** A mensagem que está sendo respondida (aparece citada em cima do campo). */
   const [respondendo, setRespondendo] = useState<MensagemUI | null>(null);
+  /** A mensagem escolhida para encaminhar (abre a escolha de destinos). */
+  const [encaminhando, setEncaminhando] = useState<MensagemUI | null>(null);
   const respostaAtual = useRef<MensagemUI | null>(null);
   respostaAtual.current = respondendo;
   const [selecionada, setSelecionada] = useState<string | null>(null);
@@ -575,6 +578,36 @@ function Conversa({
     if (respondendo) campo.current?.focus();
   }, [respondendo]);
 
+  async function encaminhar(conversas: string[], pessoas: string[]): Promise<boolean> {
+    const alvo = encaminhando;
+    if (!alvo) return true;
+    const res = await fetch(`/api/chat/mensagens/${alvo.id}/encaminhar`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ conversas, pessoas }),
+    }).catch(() => null);
+    const dados = await res?.json().catch(() => null);
+    if (!res?.ok || !dados?.enviadas) {
+      notificar(dados?.erro ?? 'Não foi possível encaminhar. Confira a conexão e tente de novo.', 'erro');
+      return false;
+    }
+    const enviadas = dados.enviadas as { conversaId: string; mensagem: MensagemUI }[];
+    const conhecidas = new Set((chat.conversas ?? []).map((c) => c.id));
+    for (const e of enviadas) {
+      if (e.conversaId === conversa.id) juntar([e.mensagem]);
+      chat.registrarEnviada(e.mensagem);
+    }
+    // Conversa direta nova (com quem ainda não tinha conversa): aparece na lista.
+    if (enviadas.some((e) => !conhecidas.has(e.conversaId))) void chat.recarregar();
+    const n = enviadas.length;
+    notificar(
+      `Mensagem encaminhada para ${n} ${n === 1 ? 'conversa' : 'conversas'}.`
+        + (dados.falharam > 0 ? ` ${dados.falharam} não ${dados.falharam === 1 ? 'pôde' : 'puderam'} receber.` : ''),
+      dados.falharam > 0 ? 'info' : 'ok',
+    );
+    return true;
+  }
+
   /** Leva até a mensagem citada e a destaca por um instante. */
   function irParaMensagem(id: string) {
     const el = rolagem.current?.querySelector<HTMLElement>(`[data-msg="${CSS.escape(id)}"]`);
@@ -726,6 +759,7 @@ function Conversa({
                 aoReagir={(emoji) => void reagir(b.mensagem, emoji)}
                 aoAbrirImagem={() => setImagemAberta(b.mensagem.id)}
                 aoResponder={() => comecarResposta(b.mensagem)}
+                aoEncaminhar={() => { setSelecionada(null); setEncaminhando(b.mensagem); }}
                 aoIrPara={irParaMensagem}
               />
             )}
@@ -890,6 +924,10 @@ function Conversa({
         </div>
       )}
 
+      {encaminhando && (
+        <ModalEncaminhar mensagem={encaminhando} aoFechar={() => setEncaminhando(null)} aoEncaminhar={encaminhar} />
+      )}
+
       {imagemAberta && imagens.length > 0 && (
         <VisualizadorImagem imagens={imagens} inicial={imagemAberta} aoFechar={() => setImagemAberta(null)} />
       )}
@@ -903,7 +941,7 @@ function Conversa({
 
 function Balao({
   m, minha, grupo, continua, selecionada, avatar, meuId, avatarDe, aoSelecionar, aoEditar, aoApagar, aoReagir,
-  aoCarregarImagem, aoAbrirImagem, aoResponder, aoIrPara,
+  aoCarregarImagem, aoAbrirImagem, aoResponder, aoEncaminhar, aoIrPara,
 }: {
   m: MensagemUI;
   minha: boolean;
@@ -920,6 +958,7 @@ function Balao({
   aoCarregarImagem: (el: HTMLElement) => void;
   aoAbrirImagem: () => void;
   aoResponder: () => void;
+  aoEncaminhar: () => void;
   aoIrPara: (id: string) => void;
 }) {
   const podeReagir = m.tipo === 'TEXTO' && !m.apagada && !m.pendente;
@@ -941,6 +980,9 @@ function Balao({
           onClick={(e) => { if (podeReagir) { e.stopPropagation(); aoSelecionar(); } }}
         >
           {grupo && !minha && !continua && <div className="chat-autor">{m.autorNome ?? 'Ex-membro'}</div>}
+          {m.encaminhada && !m.apagada && (
+            <div className="chat-encaminhada"><IconeEncaminhar size={13} /> Encaminhada</div>
+          )}
           {m.resposta && !m.apagada && (
             <button
               type="button"
@@ -992,6 +1034,14 @@ function Balao({
               title="Responder"
             >
               <IconeResponder size={16} />
+            </button>
+            <button
+              className="btn-icone"
+              onClick={(e) => { e.stopPropagation(); e.currentTarget.blur(); aoEncaminhar(); }}
+              aria-label="Encaminhar"
+              title="Encaminhar"
+            >
+              <IconeEncaminhar size={16} />
             </button>
             {comAcoes && (
               <>
