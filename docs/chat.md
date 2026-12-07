@@ -87,6 +87,21 @@ lateral) e o nome do status aparece no cabeçalho da conversa direta.
   saber quem está conectado).
 - "Aparecer offline": os outros veem Offline; a própria pessoa vê a escolha.
 
+## Várias conversas ao mesmo tempo (janelas)
+
+No computador, com a bandeja reduzida, a bandeja mostra só a lista e cada
+conversa clicada abre numa janela própria, encaixada embaixo à esquerda da
+bandeja (a mais recente fica mais perto dela). Cada janela minimiza (fica só o
+cabeçalho; clicar nele também alterna) e fecha. Minimizada, mostra o contador de
+não lidas e pulsa quando chega mensagem — e não marca nada como lido até ser
+aberta. Cabem tantas quanto a largura da tela permite; as que sobram ficam
+guardadas e voltam quando abrir espaço (até 6). As janelas abertas ficam em
+`localStorage` (`radar:chat-janelas`) e voltam ao recarregar.
+
+Com a bandeja ampliada a conversa abre dentro dela, como antes; reduzir com uma
+conversa aberta a transforma em janela. No celular não há janelas: a conversa
+abre em tela cheia.
+
 ## Abrir e fechar
 
 A bandeja abre como um círculo que cresce a partir do botão redondo e fecha

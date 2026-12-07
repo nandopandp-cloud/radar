@@ -3,10 +3,10 @@
 import { useEffect, useState } from 'react';
 import { IconeAmpliar, IconeBalao, IconeBaixo, IconeReduzir, IconeSino, IconeSinoMudo } from '@/components/icones';
 import { useChat } from '@/components/chat/ProvedorChat';
+import { JanelasChat } from '@/components/chat/JanelasChat';
 import { TelaChat } from '@/components/chat/TelaChat';
 import type { Notificar } from '@/lib/tipos';
 
-const CHAVE_AMPLA = 'radar:chat-ampla';
 /** Tempo da animação de fechar (igual ao CSS de .chat-bandeja.saindo). */
 const FECHAR_MS = 240;
 
@@ -17,13 +17,8 @@ const FECHAR_MS = 240;
  */
 export function BandejaChat({ notificar }: { notificar: Notificar }) {
   const chat = useChat();
-  const [ampla, setAmpla] = useState(false);
   const ativo = Boolean(chat?.ativo);
   const setBandeja = chat?.setBandeja;
-
-  useEffect(() => {
-    try { setAmpla(localStorage.getItem(CHAVE_AMPLA) === '1'); } catch { /* sem armazenamento */ }
-  }, []);
 
   /* Links antigos para ?aba=chat abrem a bandeja. */
   useEffect(() => {
@@ -36,8 +31,8 @@ export function BandejaChat({ notificar }: { notificar: Notificar }) {
     return () => document.body.classList.remove('com-chat-flutuante');
   }, [ativo]);
 
-  /* Com a bandeja aberta, os avisos sobem para não cobrir a conversa. */
-  const aberta = Boolean(chat?.ativo && chat.bandeja);
+  /* Com a bandeja (ou alguma janela de conversa) aberta, os avisos sobem para não cobrir a conversa. */
+  const aberta = Boolean(chat?.ativo && (chat.bandeja || (chat.computador && chat.janelas.length > 0)));
   useEffect(() => {
     document.body.classList.toggle('com-chat-aberto', aberta);
     return () => document.body.classList.remove('com-chat-aberto');
@@ -61,12 +56,11 @@ export function BandejaChat({ notificar }: { notificar: Notificar }) {
   if (!chat?.ativo) return null;
   const { bandeja, naoLidas } = chat;
 
+  const ampla = chat.ampla;
   function alternarAmpla() {
-    setAmpla((a) => {
-      try { localStorage.setItem(CHAVE_AMPLA, a ? '0' : '1'); } catch { /* sem armazenamento */ }
-      return !a;
-    });
+    chat!.setAmpla(!ampla);
   }
+  const janelas = <JanelasChat notificar={notificar} bandejaAberta={bandeja} />;
 
   const lancador = !bandeja && (
     <button
@@ -79,7 +73,7 @@ export function BandejaChat({ notificar }: { notificar: Notificar }) {
       {naoLidas > 0 && <span className="chat-lancador-conta">{naoLidas > 99 ? '99+' : naoLidas}</span>}
     </button>
   );
-  if (!montada) return lancador || null;
+  if (!montada) return <>{lancador}{janelas}</>;
 
   const controles = (
     <span className="chat-controles">
@@ -114,6 +108,7 @@ export function BandejaChat({ notificar }: { notificar: Notificar }) {
   return (
     <>
       {lancador}
+      {janelas}
       <div className={`chat-bandeja${ampla ? ' ampla' : ''}${saindo ? ' saindo' : ''}`} role="dialog" aria-label="Conversas">
         <TelaChat notificar={notificar} controles={controles} />
       </div>

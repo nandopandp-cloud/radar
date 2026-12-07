@@ -44,7 +44,7 @@ export function TelaChat({
   const [modal, setModal] = useState<'direta' | 'grupo' | null>(null);
 
   if (!chat) return null;
-  const { conversas, meuId, aberta, setAberta } = chat;
+  const { conversas, meuId, aberta, abrirConversa } = chat;
   const atual = conversas?.find((c) => c.id === aberta) ?? null;
 
   const termo = busca.trim().toLocaleLowerCase('pt-BR');
@@ -61,7 +61,7 @@ export function TelaChat({
     const dados = await res.json().catch(() => null);
     if (!res.ok) { notificar(dados?.erro ?? 'Não foi possível abrir a conversa.', 'erro'); return false; }
     chat!.guardarConversa(dados);
-    setAberta(dados.id);
+    abrirConversa(dados.id);
   }
 
   async function criarGrupo(ids: string[], nome: string) {
@@ -73,7 +73,7 @@ export function TelaChat({
     const dados = await res.json().catch(() => null);
     if (!res.ok) { notificar(dados?.erro ?? 'Não foi possível criar o grupo.', 'erro'); return false; }
     chat!.guardarConversa(dados);
-    setAberta(dados.id);
+    abrirConversa(dados.id);
     notificar(`Grupo "${nome}" criado.`, 'ok');
   }
 
@@ -117,8 +117,8 @@ export function TelaChat({
           ) : visiveis.map((c) => (
             <li key={c.id}>
               <button
-                className={`chat-item${c.id === aberta ? ' ativa' : ''}${c.naoLidas > 0 ? ' nao-lida' : ''}`}
-                onClick={() => setAberta(c.id)}
+                className={`chat-item${c.id === aberta || (chat.computador && !chat.ampla && chat.janelas.some((j) => j.id === c.id)) ? ' ativa' : ''}${c.naoLidas > 0 ? ' nao-lida' : ''}`}
+                onClick={() => abrirConversa(c.id)}
               >
                 <FotoConversa conversa={c} />
                 <span className="chat-item-texto">
@@ -189,10 +189,18 @@ function FotoConversa({ conversa }: { conversa: ConversaUI }) {
 
 /* ── Conversa aberta ───────────────────────────────────────────────────── */
 
-function Conversa({
-  conversa, notificar, controles,
-}: { conversa: ConversaUI; notificar: Notificar; controles?: React.ReactNode }) {
+export function Conversa({
+  conversa, notificar, controles, visivel = true,
+}: {
+  conversa: ConversaUI;
+  notificar: Notificar;
+  controles?: React.ReactNode;
+  /** Falso numa janela minimizada: continua montada (guarda o rascunho), mas não conta como lida. */
+  visivel?: boolean;
+}) {
   const chat = useChat()!;
+  const visivelAgora = useRef(visivel);
+  visivelAgora.current = visivel;
   const { confirmar } = useDialogo();
   // Funções estáveis do provedor: depender delas não refaz os efeitos a cada mensagem.
   const { meuId, marcarLida, ouvir } = chat;
@@ -257,7 +265,7 @@ function Conversa({
     if (novas.length === 0) { /* nada a rolar */ } else if (fim || !novaDeOutro) ajuste.current = { tipo: 'fim' };
     else setNovasAbaixo(true);
     // Chegou de outra pessoa com a conversa à vista: já foi lida, mesmo antes de a lista saber.
-    if (novaDeOutro && document.visibilityState === 'visible') marcarLida(conversa.id, true);
+    if (novaDeOutro && visivelAgora.current && document.visibilityState === 'visible') marcarLida(conversa.id, true);
   }, [meuId, marcarLida, conversa.id]);
 
   /* Abre a conversa: últimas mensagens. */
@@ -272,8 +280,10 @@ function Conversa({
       setMensagens(dados.mensagens);
       setTemMais(dados.temMais);
       ultimaSinc.current = new Date().toISOString();
-      chat.marcarLida(conversa.id);
-      campo.current?.focus();
+      if (visivelAgora.current) {
+        chat.marcarLida(conversa.id);
+        campo.current?.focus();
+      }
     })();
     return () => { vivo = false; };
     // Só ao trocar de conversa.
@@ -320,8 +330,21 @@ function Conversa({
 
   /* Chegou mensagem enquanto ela estava aberta: continua lida. */
   useEffect(() => {
-    if (conversa.naoLidas > 0 && mensagens && document.visibilityState === 'visible') marcarLida(conversa.id);
-  }, [conversa.naoLidas, conversa.id, mensagens, marcarLida]);
+    if (visivel && conversa.naoLidas > 0 && mensagens && document.visibilityState === 'visible') marcarLida(conversa.id);
+  }, [visivel, conversa.naoLidas, conversa.id, mensagens, marcarLida]);
+
+  /* Janela restaurada: volta para o fim da conversa e o cursor vai para o campo. */
+  const jaVisivel = useRef(visivel);
+  useEffect(() => {
+    if (visivel && !jaVisivel.current) {
+      requestAnimationFrame(() => {
+        const el = rolagem.current;
+        if (el) el.scrollTop = el.scrollHeight;
+        campo.current?.focus();
+      });
+    }
+    jaVisivel.current = visivel;
+  }, [visivel]);
 
   /* Rolagem depois de cada mudança na lista. */
   useLayoutEffect(() => {

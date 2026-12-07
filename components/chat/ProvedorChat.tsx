@@ -34,6 +34,23 @@ type Contexto = {
   avatarDe: (id: string) => string | null;
   aberta: string | null;
   setAberta: (id: string | null) => void;
+  /**
+   * Abre uma conversa do jeito certo para a tela: no computador com a bandeja
+   * reduzida, numa janela própria; ampliada ou no celular, dentro da bandeja.
+   */
+  abrirConversa: (id: string) => void;
+  /** Conversas abertas em janelas separadas (a primeira fica mais perto da bandeja). */
+  janelas: JanelaChat[];
+  fecharJanela: (id: string) => void;
+  minimizarJanela: (id: string, minimizada: boolean) => void;
+  /** Quantas janelas cabem na tela agora (as demais ficam guardadas, sem aparecer). */
+  setLimiteJanelas: (n: number) => void;
+  limiteJanelas: number;
+  /** Tela de computador (acima de 900 px): só nela existem as janelas. */
+  computador: boolean;
+  /** Bandeja ampliada (lista e conversa lado a lado). */
+  ampla: boolean;
+  setAmpla: (v: boolean) => void;
   /** A bandeja flutuante das conversas está aberta. */
   bandeja: boolean;
   setBandeja: (v: boolean | ((atual: boolean) => boolean)) => void;
@@ -66,6 +83,12 @@ export function useChat(): Contexto | null {
 }
 
 const CHAVE_BANDEJA = 'radar:chat-bandeja';
+const CHAVE_JANELAS = 'radar:chat-janelas';
+const CHAVE_AMPLA = 'radar:chat-ampla';
+/** Guardadas no máximo (as que não cabem na tela ficam escondidas até sobrar espaço). */
+const MAXIMO_JANELAS = 6;
+
+export type JanelaChat = { id: string; minimizada: boolean };
 const CHAVE_SOM = 'radar:chat-som';
 
 export function ProvedorChat({
@@ -111,11 +134,81 @@ export function ProvedorChat({
   const telaAberta = bandeja;
   const [pessoas, setPessoas] = useState<PessoaChat[]>([]);
   const [aberta, setAberta] = useState<string | null>(null);
+
+  /* Bandeja ampliada: preferência deste navegador. */
+  const [ampla, setAmplaEstado] = useState(false);
+  useEffect(() => {
+    try { setAmplaEstado(localStorage.getItem(CHAVE_AMPLA) === '1'); } catch { /* sem armazenamento */ }
+  }, []);
+  const setAmpla = useCallback((v: boolean) => {
+    setAmplaEstado(v);
+    try { localStorage.setItem(CHAVE_AMPLA, v ? '1' : '0'); } catch { /* sem armazenamento */ }
+  }, []);
+
+  /* Computador ou celular: as janelas separadas só existem no computador. */
+  const [computador, setComputador] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia('(min-width: 901px)');
+    const atualizar = () => setComputador(mq.matches);
+    atualizar();
+    mq.addEventListener('change', atualizar);
+    return () => mq.removeEventListener('change', atualizar);
+  }, []);
+  const modoJanelas = computador && !ampla;
+
+  /* Janelas de conversa: sobrevivem ao recarregar (só neste navegador). */
+  const [janelas, setJanelasEstado] = useState<JanelaChat[]>([]);
+  const [limiteJanelas, setLimiteJanelas] = useState(MAXIMO_JANELAS);
+  useEffect(() => {
+    try {
+      const salvas = JSON.parse(localStorage.getItem(CHAVE_JANELAS) ?? '[]');
+      if (Array.isArray(salvas)) {
+        setJanelasEstado(salvas
+          .filter((j): j is JanelaChat => typeof j?.id === 'string')
+          .map((j) => ({ id: j.id, minimizada: Boolean(j.minimizada) }))
+          .slice(0, MAXIMO_JANELAS));
+      }
+    } catch { /* sem armazenamento */ }
+  }, []);
+  const setJanelas = useCallback((fn: (atual: JanelaChat[]) => JanelaChat[]) => {
+    setJanelasEstado((atual) => {
+      const nova = fn(atual).slice(0, MAXIMO_JANELAS);
+      try { localStorage.setItem(CHAVE_JANELAS, JSON.stringify(nova)); } catch { /* sem armazenamento */ }
+      return nova;
+    });
+  }, []);
+  const abrirJanela = useCallback((id: string) => {
+    // Vem para a frente (perto da bandeja) e aberta; a mais antiga sai se passar do máximo.
+    setJanelas((atual) => [{ id, minimizada: false }, ...atual.filter((j) => j.id !== id)]);
+  }, [setJanelas]);
+  const fecharJanela = useCallback((id: string) => {
+    setJanelas((atual) => atual.filter((j) => j.id !== id));
+  }, [setJanelas]);
+  const minimizarJanela = useCallback((id: string, minimizada: boolean) => {
+    setJanelas((atual) => atual.map((j) => (j.id === id ? { ...j, minimizada } : j)));
+  }, [setJanelas]);
+  const abrirConversa = useCallback((id: string) => {
+    if (modoJanelas) abrirJanela(id);
+    else setAberta(id);
+  }, [modoJanelas, abrirJanela]);
+  /* Reduziu a bandeja com uma conversa aberta nela: a conversa vira janela. */
+  useEffect(() => {
+    if (!modoJanelas || !aberta) return;
+    abrirJanela(aberta);
+    setAberta(null);
+  }, [modoJanelas, aberta, abrirJanela]);
+  /* Conversa que sumiu da lista (saiu do grupo, foi excluída): a janela fecha. */
+  useEffect(() => {
+    if (!conversas) return;
+    const existem = new Set(conversas.map((c) => c.id));
+    if (janelas.some((j) => !existem.has(j.id))) setJanelas((atual) => atual.filter((j) => existem.has(j.id)));
+  }, [conversas, janelas, setJanelas]);
+
   const ouvintes = useRef(new Set<(a: AvisoChat) => void>());
   const avisar = useRef(notificar);
   avisar.current = notificar;
-  const estado = useRef({ telaAberta, aberta, conversas });
-  estado.current = { telaAberta, aberta, conversas };
+  const estado = useRef({ telaAberta, aberta, conversas, modoJanelas, computador, janelas, limiteJanelas });
+  estado.current = { telaAberta, aberta, conversas, modoJanelas, computador, janelas, limiteJanelas };
 
   const emitir = useCallback((a: AvisoChat) => {
     ouvintes.current.forEach((fn) => fn(a));
@@ -129,7 +222,10 @@ export function ProvedorChat({
   /** A conversa está aberta e à vista: o que chega nela já conta como lido. */
   const estaVendo = useCallback((conversaId: string) => {
     const e = estado.current;
-    return e.telaAberta && e.aberta === conversaId && document.visibilityState === 'visible';
+    if (document.visibilityState !== 'visible') return false;
+    if (e.telaAberta && !e.modoJanelas && e.aberta === conversaId) return true;
+    // Janela à vista: aberta (não minimizada) e entre as que cabem na tela.
+    return e.computador && e.janelas.slice(0, e.limiteJanelas).some((j) => j.id === conversaId && !j.minimizada);
   }, []);
 
   const avisarNova = useCallback((c: ConversaUI, m: MensagemUI) => {
@@ -178,7 +274,8 @@ export function ProvedorChat({
   const tirarConversa = useCallback((id: string) => {
     setConversas((lista) => lista?.filter((x) => x.id !== id) ?? lista);
     setAberta((a) => (a === id ? null : a));
-  }, []);
+    setJanelas((atual) => atual.filter((j) => j.id !== id));
+  }, [setJanelas]);
 
   const aplicarMensagem = useCallback((m: MensagemUI, contarComoNova: boolean) => {
     setConversas((lista) => {
@@ -351,8 +448,10 @@ export function ProvedorChat({
     ativo, meuId, tempoReal, conversas, naoLidas, pessoas, avatarDe, aberta, setAberta, bandeja, setBandeja,
     som, setSom, recarregar, guardarConversa, tirarConversa, registrarEnviada, marcarLida, ouvir,
     statusDe, meuStatus, setMeuStatus,
+    abrirConversa, janelas, fecharJanela, minimizarJanela, setLimiteJanelas, limiteJanelas, computador, ampla, setAmpla,
   }), [ativo, meuId, conversas, naoLidas, pessoas, avatarDe, aberta, bandeja, setBandeja, som, setSom, recarregar, guardarConversa,
-    tirarConversa, registrarEnviada, marcarLida, ouvir, statusDe, meuStatus, setMeuStatus]);
+    tirarConversa, registrarEnviada, marcarLida, ouvir, statusDe, meuStatus, setMeuStatus,
+    abrirConversa, janelas, fecharJanela, minimizarJanela, limiteJanelas, computador, ampla, setAmpla]);
 
   return <Ctx.Provider value={valor}>{children}</Ctx.Provider>;
 }
