@@ -148,19 +148,35 @@ export function GavetaDemanda({
     (u) => u.id !== demanda.autorId && !idsColaboradores.includes(u.id),
   );
 
-  /** Só admin chega aqui: o seletor nem aparece para analista, e a API recusa. */
+  /**
+   * Admin troca o responsável de qualquer demanda; analista, só da que é dele.
+   * Para os demais o seletor nem aparece, e a API recusa.
+   */
+  const podeTrocarResponsavel = ehAdmin || demanda.autorId === sessao.id;
+
   async function trocarResponsavel(novoId: string) {
-    const novo = ativos.find((u) => u.id === novoId);
+    const novo = pessoas.find((u) => u.id === novoId);
     if (!novo || novoId === demanda.autorId) return;
-    const segue = await confirmar({
-      titulo: `Passar a demanda para ${novo.nome}?`,
-      mensagem: `${demanda.autor.nome} deixa de ver esta demanda e para de receber os alertas dela.`,
-      detalhes: [
-        'Se quiser que continue acompanhando, adicione a pessoa como colaboradora depois.',
-      ],
-      confirmar: 'Trocar responsável',
-      tom: 'aviso',
-    });
+    const segue = await confirmar(ehAdmin
+      ? {
+        titulo: `Passar a demanda para ${novo.nome}?`,
+        mensagem: `${demanda.autor.nome} deixa de ver esta demanda e para de receber os alertas dela.`,
+        detalhes: [
+          'Se quiser que continue acompanhando, adicione a pessoa como colaboradora depois.',
+        ],
+        confirmar: 'Trocar responsável',
+        tom: 'aviso',
+      }
+      : {
+        titulo: `Passar a demanda para ${novo.nome}?`,
+        mensagem: `${novo.nome} passa a responder pela demanda e a receber os alertas de prazo.`,
+        detalhes: [
+          'Você continua na demanda como colaborador(a). Se não quiser mais acompanhar, é só sair da lista de colaboradores.',
+          'Depois de passar, só a nova pessoa responsável ou um admin consegue trocar de novo.',
+        ],
+        confirmar: 'Passar demanda',
+        tom: 'aviso',
+      });
     if (!segue) return;
     await salvar({ autorId: novoId }, `Demanda passada para ${novo.nome}.`);
   }
@@ -480,7 +496,7 @@ export function GavetaDemanda({
                   <span className="propriedade-icone"><IconeUsuario size={18} /></span>
                   <span className="propriedade-rotulo">Responsável</span>
                   <span className="propriedade-valor">
-                    {ehAdmin ? (
+                    {podeTrocarResponsavel ? (
                       <select
                         className="selecao selecao-inline"
                         value={demanda.autorId}
@@ -489,10 +505,10 @@ export function GavetaDemanda({
                         onChange={(e) => void trocarResponsavel(e.target.value)}
                       >
                         {/* O atual continua na lista mesmo inativo, para o valor não sumir. */}
-                        {!ativos.some((u) => u.id === demanda.autorId) && (
+                        {!pessoas.some((u) => u.id === demanda.autorId) && (
                           <option value={demanda.autorId}>{demanda.autor.nome}</option>
                         )}
-                        {ativos.map((u) => <option key={u.id} value={u.id}>{u.nome}</option>)}
+                        {pessoas.map((u) => <option key={u.id} value={u.id}>{u.nome}</option>)}
                       </select>
                     ) : (
                       demanda.autor.nome

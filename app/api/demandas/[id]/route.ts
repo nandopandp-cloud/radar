@@ -60,15 +60,15 @@ export async function PATCH(req: Request, { params }: Ctx) {
   if (!corpo) return NextResponse.json({ erro: 'JSON inválido.' }, { status: 400 });
 
   /*
-   * Trocar o responsável é decisão de admin. Colaboradores, não: quem pode
-   * editar a demanda (responsável, colaboradores e admins — já conferido em
-   * `permitido`) inclui e tira colaboradores. Analista que tente trocar o
-   * responsável pelo corpo da requisição recebe 403, não um silêncio que
-   * pareça ter funcionado.
+   * Trocar o responsável: admin troca qualquer demanda; o próprio responsável
+   * pode passar a dele para outra pessoa. Colaborador, não: foi chamado para
+   * ajudar, não para decidir de quem é a demanda. Quem tente pelo corpo da
+   * requisição sem poder recebe 403, não um silêncio que pareça ter funcionado.
    */
-  if ('autorId' in corpo && check.sessao.perfil !== 'ADMIN') {
+  const ehDono = check.demanda.autorId === check.sessao.sub;
+  if ('autorId' in corpo && check.sessao.perfil !== 'ADMIN' && !ehDono) {
     return NextResponse.json(
-      { erro: 'Só um admin pode trocar o responsável.' },
+      { erro: 'Só o responsável pela demanda ou um admin pode trocar o responsável.' },
       { status: 403 },
     );
   }
@@ -149,11 +149,15 @@ export async function PATCH(req: Request, { params }: Ctx) {
 
   if (novoAutorId) dados.autorId = novoAutorId;
   const autorFinal = novoAutorId ?? check.demanda.autorId;
+  // Quem passa a própria demanda continua nela como colaborador, para não
+  // perdê-la de vista; se não quiser acompanhar, sai da lista depois.
+  // Admin redistribuindo trabalho tira o antigo responsável, como sempre foi.
+  const antigoFicaComoColaborador = Boolean(novoAutorId) && check.sessao.perfil !== 'ADMIN';
 
   const demanda = await prisma.$transaction(async (tx) => {
-    // O responsável nunca é colaborador da própria demanda. Trocar o
-    // responsável tira o antigo da demanda: se ele deve continuar, o admin o
-    // adiciona como colaborador.
+    // O responsável nunca é colaborador da própria demanda. Quando um admin
+    // troca o responsável, o antigo sai da demanda: se ele deve continuar, o
+    // admin o adiciona como colaborador.
     if (novosColaboradores !== null) {
       await tx.colaborador.deleteMany({ where: { demandaId: id } });
       const lista = novosColaboradores.filter((u) => u !== autorFinal);
@@ -162,6 +166,13 @@ export async function PATCH(req: Request, { params }: Ctx) {
       }
     } else if (novoAutorId) {
       await tx.colaborador.deleteMany({ where: { demandaId: id, usuarioId: novoAutorId } });
+    }
+    if (antigoFicaComoColaborador) {
+      await tx.colaborador.upsert({
+        where: { demandaId_usuarioId: { demandaId: id, usuarioId: check.demanda.autorId } },
+        create: { demandaId: id, usuarioId: check.demanda.autorId },
+        update: {},
+      });
     }
     if (trocouPrazo) {
       await tx.reagendamento.create({
