@@ -49,6 +49,13 @@ Liberado para toda a equipe em 08/12/2026 (Pusher configurado, `CHAT_PARA_TODOS=
 - Apagar a mensagem ou o grupo tira o arquivo do R2 na hora; o cron diário
   apaga o que sobrar sem mensagem (envio abandonado, conversa apagada).
 
+## Abrir e fechar
+
+A bandeja abre como um círculo que cresce a partir do botão redondo e fecha
+encolhendo de volta para ele; no celular, a tela cheia sobe de baixo. Na
+compacta, entrar numa conversa desliza da direita e voltar desliza da esquerda.
+Quem pede menos movimento no sistema não vê nenhuma dessas animações.
+
 ## Reações
 
 Ao passar o mouse sobre uma mensagem (no celular, tocando nela) aparece uma
@@ -56,7 +63,9 @@ barra com 👍 👎 ❤️ 🎉 🚀; na mensagem própria, a mesma barra tem ed
 
 - Uma reação por pessoa em cada mensagem: escolher outra troca; escolher a
   mesma (ou clicar no contador dela embaixo do balão) tira.
-- O contador mostra quantos reagiram; passar o mouse mostra quem.
+- O contador mostra quantos reagiram. Passar o mouse nele (no celular, tocar)
+  abre um cartão com foto e nome de quem reagiu; no celular, a ação de reagir
+  fica num botão dentro do cartão.
 - Reação não toca som nem conta como mensagem não lida.
 - Fica na tabela `ReacaoMensagem` e chega aos outros pelo mesmo evento de
   mensagem alterada do Pusher. Apagar a mensagem apaga as reações dela.

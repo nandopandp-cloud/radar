@@ -7,6 +7,7 @@ import {
   IconeBalao, IconeBusca, IconeClipe, IconeEquipe, IconeMandar, IconeEsquerda, IconeLapis, IconeLixeira,
   IconeEmoji, IconeMais, IconeMicrofone, IconeUsuarioMais, IconeX,
 } from '@/components/icones';
+import { ReacoesMensagem } from '@/components/chat/ReacoesMensagem';
 import { SeletorEmoji } from '@/components/chat/SeletorEmoji';
 import {
   ArquivoNaMensagem, pedirLinks, subirAoR2, useGravador, type ArquivoParaEnviar,
@@ -666,6 +667,7 @@ function Conversa({
                 aoEditar={() => comecarEdicao(b.mensagem)}
                 aoApagar={() => void apagar(b.mensagem)}
                 meuId={meuId}
+                avatarDe={chat.avatarDe}
                 aoReagir={(emoji) => void reagir(b.mensagem, emoji)}
               />
             )}
@@ -823,7 +825,8 @@ function Conversa({
 }
 
 function Balao({
-  m, minha, grupo, continua, selecionada, avatar, meuId, aoSelecionar, aoEditar, aoApagar, aoReagir, aoCarregarImagem,
+  m, minha, grupo, continua, selecionada, avatar, meuId, avatarDe, aoSelecionar, aoEditar, aoApagar, aoReagir,
+  aoCarregarImagem,
 }: {
   m: MensagemUI;
   minha: boolean;
@@ -832,6 +835,7 @@ function Balao({
   selecionada: boolean;
   avatar: string | null;
   meuId: string;
+  avatarDe: (id: string) => string | null;
   aoSelecionar: () => void;
   aoEditar: () => void;
   aoApagar: () => void;
@@ -871,27 +875,7 @@ function Balao({
           </div>
         </div>
         {reacoes.length > 0 && (
-          <div className="chat-reacoes">
-            {reacoes.map((r) => {
-              const minhaEsta = r.emoji === minhaAtual;
-              const nomes = r.pessoas.map((p) => (p.id === meuId ? 'Você' : p.nome));
-              const rotulo = REACOES.find((x) => x.emoji === r.emoji)?.nome ?? 'Reação';
-              return (
-                <button
-                  key={r.emoji}
-                  type="button"
-                  className={`chat-reacao${minhaEsta ? ' minha' : ''}`}
-                  onClick={() => aoReagir(r.emoji)}
-                  title={`${rotulo}: ${nomes.join(', ')}${minhaEsta ? ' · clique para tirar a sua' : ''}`}
-                  aria-label={`${rotulo}, ${r.pessoas.length} ${r.pessoas.length === 1 ? 'pessoa' : 'pessoas'}: ${nomes.join(', ')}`}
-                  aria-pressed={minhaEsta}
-                >
-                  <span className="chat-reacao-emoji">{r.emoji}</span>
-                  <span className="chat-reacao-conta">{r.pessoas.length}</span>
-                </button>
-              );
-            })}
-          </div>
+          <ReacoesMensagem reacoes={reacoes} meuId={meuId} avatarDe={avatarDe} aoReagir={aoReagir} />
         )}
         {podeReagir && (
           <div className="chat-acoes">

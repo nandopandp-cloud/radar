@@ -7,6 +7,8 @@ import { TelaChat } from '@/components/chat/TelaChat';
 import type { Notificar } from '@/lib/tipos';
 
 const CHAVE_AMPLA = 'radar:chat-ampla';
+/** Tempo da animação de fechar (igual ao CSS de .chat-bandeja.saindo). */
+const FECHAR_MS = 240;
 
 /**
  * As conversas numa bandeja que flutua sobre qualquer tela do Radar: um botão
@@ -41,6 +43,21 @@ export function BandejaChat({ notificar }: { notificar: Notificar }) {
     return () => document.body.classList.remove('com-chat-aberto');
   }, [aberta]);
 
+  /*
+   * Fechar anima: a bandeja continua na tela por um instante com a classe
+   * "saindo" (encolhe de volta para o botão) e só então sai do DOM.
+   */
+  const pedida = Boolean(chat?.bandeja);
+  const [montada, setMontada] = useState(pedida);
+  const [saindo, setSaindo] = useState(false);
+  useEffect(() => {
+    if (pedida) { setMontada(true); setSaindo(false); return; }
+    setSaindo(true);
+    const calma = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const t = setTimeout(() => { setMontada(false); setSaindo(false); }, calma ? 0 : FECHAR_MS);
+    return () => clearTimeout(t);
+  }, [pedida]);
+
   if (!chat?.ativo) return null;
   const { bandeja, naoLidas } = chat;
 
@@ -51,19 +68,18 @@ export function BandejaChat({ notificar }: { notificar: Notificar }) {
     });
   }
 
-  if (!bandeja) {
-    return (
-      <button
-        className={`chat-lancador${naoLidas > 0 ? ' com-novas' : ''}`}
-        onClick={() => chat.setBandeja(true)}
-        aria-label={naoLidas > 0 ? `Conversas: ${naoLidas} não lidas` : 'Abrir conversas'}
-        title="Conversas"
-      >
-        <IconeBalao size={24} />
-        {naoLidas > 0 && <span className="chat-lancador-conta">{naoLidas > 99 ? '99+' : naoLidas}</span>}
-      </button>
-    );
-  }
+  const lancador = !bandeja && (
+    <button
+      className={`chat-lancador${naoLidas > 0 ? ' com-novas' : ''}`}
+      onClick={() => chat.setBandeja(true)}
+      aria-label={naoLidas > 0 ? `Conversas: ${naoLidas} não lidas` : 'Abrir conversas'}
+      title="Conversas"
+    >
+      <IconeBalao size={24} />
+      {naoLidas > 0 && <span className="chat-lancador-conta">{naoLidas > 99 ? '99+' : naoLidas}</span>}
+    </button>
+  );
+  if (!montada) return lancador || null;
 
   const controles = (
     <span className="chat-controles">
@@ -96,8 +112,11 @@ export function BandejaChat({ notificar }: { notificar: Notificar }) {
   );
 
   return (
-    <div className={`chat-bandeja${ampla ? ' ampla' : ''}`} role="dialog" aria-label="Conversas">
-      <TelaChat notificar={notificar} controles={controles} />
-    </div>
+    <>
+      {lancador}
+      <div className={`chat-bandeja${ampla ? ' ampla' : ''}${saindo ? ' saindo' : ''}`} role="dialog" aria-label="Conversas">
+        <TelaChat notificar={notificar} controles={controles} />
+      </div>
+    </>
   );
 }

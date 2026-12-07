@@ -3938,6 +3938,41 @@ tr.arq-alvo > td { box-shadow: none; }
 .chat-reacao:hover { border-color: var(--borda-forte); }
 .chat-reacao.minha { border-color: var(--marca); background: var(--marca-clara); color: var(--marca); }
 .chat-reacao-emoji { font-size: 14px; line-height: 1; }
+.chat-reacao.aberta { border-color: var(--borda-forte); }
+/* Com o mouse nos contadores, vale o cartão de quem reagiu, não a barra de ações. */
+.chat-msg:has(.chat-reacoes:hover) .chat-acoes { opacity: 0; pointer-events: none; }
+.chat-reacao.minha.aberta { border-color: var(--marca); }
+
+/* Quem reagiu: cartão preso ao contador (fica no body, fora da rolagem). */
+.chat-quem-reagiu {
+  position: fixed; z-index: 95; padding: 10px 6px 6px; border-radius: 14px;
+  background: var(--superficie); border: 1px solid var(--borda);
+  box-shadow: 0 18px 44px rgba(15, 23, 42, .2), 0 2px 6px rgba(15, 23, 42, .08);
+  animation: chat-quem-surgir .16s cubic-bezier(.22, 1, .36, 1);
+  transform-origin: 50% 100%;
+}
+.chat-quem-reagiu.embaixo { transform-origin: 50% 0; }
+@keyframes chat-quem-surgir { from { opacity: 0; transform: translateY(4px) scale(.96); } }
+.chat-quem-reagiu.embaixo { animation-name: chat-quem-surgir-baixo; }
+@keyframes chat-quem-surgir-baixo { from { opacity: 0; transform: translateY(-4px) scale(.96); } }
+.chat-quem-topo { display: flex; align-items: center; gap: 8px; padding: 0 8px 8px; border-bottom: 1px solid var(--borda); }
+.chat-quem-emoji { font-size: 22px; line-height: 1; }
+.chat-quem-titulo { flex: 1; font-size: 13px; font-weight: 700; color: var(--tinta); }
+.chat-quem-conta {
+  min-width: 22px; height: 20px; padding: 0 6px; border-radius: 999px; display: grid; place-items: center;
+  background: var(--fundo); font-size: 11.5px; font-weight: 700; color: var(--tinta-media);
+}
+.chat-quem-lista { list-style: none; margin: 0; padding: 4px 0; max-height: 220px; overflow-y: auto; }
+.chat-quem-lista li { display: flex; align-items: center; gap: 9px; padding: 5px 8px; border-radius: 8px; }
+.chat-quem-lista .avatar { width: 26px; height: 26px; font-size: 10px; flex-shrink: 0; }
+.chat-quem-nome { flex: 1; min-width: 0; font-size: 13px; color: var(--tinta); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-quem-voce { font-size: 11px; font-weight: 600; color: var(--marca); }
+.chat-quem-dica { padding: 6px 8px 2px; border-top: 1px solid var(--borda); font-size: 11px; color: var(--tinta-tenue); }
+.chat-quem-acao {
+  width: 100%; margin-top: 4px; padding: 9px; border: none; border-radius: 10px; cursor: pointer;
+  background: var(--marca-clara); color: var(--marca); font-size: 13px; font-weight: 700;
+}
+@media (prefers-reduced-motion: reduce) { .chat-quem-reagiu { animation: none; } }
 
 .chat-novas {
   position: absolute; left: 50%; transform: translateX(-50%); bottom: 96px; z-index: 2;
@@ -4092,7 +4127,7 @@ a.chat-arq-nome:hover { text-decoration: underline !important; }
 .chat-texto.so-emoji { font-size: 30px; line-height: 1.25; }
 
 /* Mensagem não lida: o botão flutuante pulsa até a bandeja abrir. */
-.chat-lancador.com-novas { animation: chat-chamar 1.8s ease-out infinite; }
+.chat-lancador.com-novas { animation: chat-lancador-volta .36s cubic-bezier(.34, 1.56, .64, 1), chat-chamar 1.8s ease-out .4s infinite; }
 @keyframes chat-chamar {
   0% { box-shadow: 0 0 0 0 rgba(37, 99, 235, .55), 0 10px 28px rgba(37, 99, 235, .35); }
   70% { box-shadow: 0 0 0 16px rgba(37, 99, 235, 0), 0 10px 28px rgba(37, 99, 235, .35); }
@@ -4124,10 +4159,36 @@ a.chat-arq-nome:hover { text-decoration: underline !important; }
   width: 390px; height: min(620px, calc(100dvh - 40px));
   border-radius: 16px; overflow: hidden; background: var(--superficie);
   box-shadow: 0 24px 60px rgba(15, 23, 42, .22), 0 2px 8px rgba(15, 23, 42, .1);
-  border: 1px solid var(--borda); animation: chat-abrir .16s ease-out;
+  border: 1px solid var(--borda);
+  /* Abre "saindo" do botão redondo: um círculo que cresce a partir dele. */
+  animation: chat-abrir .42s cubic-bezier(.22, 1, .36, 1);
 }
 .chat-bandeja.ampla { width: min(900px, calc(100vw - 40px)); height: min(700px, calc(100dvh - 40px)); }
-@keyframes chat-abrir { from { opacity: 0; transform: translateY(12px) scale(.98); } }
+.chat-bandeja > .chat { animation: chat-conteudo .36s .08s cubic-bezier(.22, 1, .36, 1) both; }
+.chat-bandeja.saindo { animation: chat-fechar .24s cubic-bezier(.55, 0, .75, .3) forwards; pointer-events: none; }
+.chat-bandeja.saindo > .chat { animation: chat-conteudo-sair .14s ease-in forwards; }
+@keyframes chat-abrir {
+  from { clip-path: circle(28px at calc(100% - 28px) calc(100% - 28px)); opacity: .6; }
+  to { clip-path: circle(150% at calc(100% - 28px) calc(100% - 28px)); opacity: 1; }
+}
+@keyframes chat-fechar {
+  from { clip-path: circle(150% at calc(100% - 28px) calc(100% - 28px)); opacity: 1; }
+  to { clip-path: circle(28px at calc(100% - 28px) calc(100% - 28px)); opacity: 0; }
+}
+@keyframes chat-conteudo { from { opacity: 0; transform: translateY(10px) scale(.985); } }
+@keyframes chat-conteudo-sair { to { opacity: 0; transform: translateY(6px); } }
+/* O botão volta com um leve salto quando a bandeja fecha. */
+.chat-lancador { animation: chat-lancador-volta .36s cubic-bezier(.34, 1.56, .64, 1); }
+@keyframes chat-lancador-volta { from { opacity: 0; transform: scale(.55); } }
+/* Compacta: entrar numa conversa desliza da direita; voltar à lista, da esquerda. */
+.chat-bandeja:not(.ampla) .chat-com-aberta .chat-painel { animation: chat-ir .28s cubic-bezier(.22, 1, .36, 1); }
+.chat-bandeja:not(.ampla) .chat:not(.chat-com-aberta) .chat-lista { animation: chat-voltar .28s cubic-bezier(.22, 1, .36, 1); }
+@keyframes chat-ir { from { opacity: 0; transform: translateX(28px); } }
+@keyframes chat-voltar { from { opacity: 0; transform: translateX(-28px); } }
+@media (prefers-reduced-motion: reduce) {
+  .chat-bandeja, .chat-bandeja > .chat, .chat-bandeja.saindo, .chat-bandeja.saindo > .chat, .chat-lancador,
+  .chat-bandeja .chat-painel, .chat-bandeja .chat-lista { animation: none !important; }
+}
 .chat-bandeja .chat { height: 100%; min-height: 0; border: none; border-radius: 0; box-shadow: none; }
 .chat-bandeja .chat-lista-topo { padding: 12px 12px 8px; gap: 10px; }
 .chat-bandeja .chat-lista-topo .saudacao { font-size: 19px; }
@@ -4153,6 +4214,8 @@ a.chat-arq-nome:hover { text-decoration: underline !important; }
 .chat-bandeja.ampla .chat-conversa-topo .chat-controles { display: none; }
 .chat-bandeja.ampla .chat { grid-template-columns: 300px minmax(0, 1fr); }
 
+@keyframes chat-subir { from { transform: translateY(100%); } }
+@keyframes chat-descer { to { transform: translateY(100%); } }
 @media (max-width: 900px) {
   .chat-lancador { display: none; }
   .com-chat-flutuante .eg-barra { bottom: 84px; }
@@ -4162,6 +4225,9 @@ a.chat-arq-nome:hover { text-decoration: underline !important; }
     padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom);
   }
   .chat-bandeja .chat-ampliar { display: none; }
+  /* Celular: a tela cheia sobe de baixo, em vez do círculo. */
+  .chat-bandeja, .chat-bandeja.ampla { animation-name: chat-subir; }
+  .chat-bandeja.saindo { animation-name: chat-descer; }
   .chat-bandeja.ampla .chat-conversa-topo .chat-controles { display: flex; }
   .chat-bandeja .chat-detalhes span { display: none; }
 }
