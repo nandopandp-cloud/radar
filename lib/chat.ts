@@ -11,8 +11,21 @@ export const TAMANHO_MAXIMO_NOME_GRUPO = 80;
 export const MAXIMO_MEMBROS_GRUPO = 100;
 /** Quantas mensagens vêm por vez ao abrir ou rolar a conversa para cima. */
 export const MENSAGENS_POR_PAGINA = 50;
+/** Arquivos escolhidos de uma vez (cada um vira uma mensagem). */
+export const MAXIMO_ARQUIVOS_POR_ENVIO = 10;
+/** Teto de uma gravação de voz, em segundos. */
+export const DURACAO_MAXIMA_AUDIO = 10 * 60;
 
 export type TipoConversa = 'DIRETA' | 'GRUPO';
+
+/** Arquivo anexado a uma mensagem. O conteúdo fica no R2 e desce por /api/chat/arquivos/<mensagemId>. */
+export type ArquivoChat = {
+  nome: string;
+  tipo: string;
+  tamanho: number;
+  /** Segundos, quando é uma gravação de voz feita no chat. */
+  duracao: number | null;
+};
 
 export type MensagemUI = {
   id: string;
@@ -25,8 +38,14 @@ export type MensagemUI = {
   criadaEm: string;
   editadaEm: string | null;
   apagada: boolean;
+  /** Nulo em mensagem só de texto (e depois de apagada). */
+  arquivo: ArquivoChat | null;
   /** Só no navegador: enviada, ainda sem confirmação do servidor. */
   pendente?: boolean;
+  /** Só no navegador: quanto do arquivo já subiu (0 a 1). */
+  progresso?: number;
+  /** Só no navegador: o arquivo local, para mostrar a prévia enquanto sobe. */
+  local?: string;
 };
 
 export type ParticipanteUI = {
@@ -81,7 +100,7 @@ export function outraPessoa(c: ConversaUI, meuId: string): ParticipanteUI | null
 export function previaDaMensagem(m: MensagemUI | null, meuId: string, grupo: boolean): string {
   if (!m) return 'Nenhuma mensagem ainda';
   if (m.apagada) return 'Mensagem apagada';
-  const texto = m.texto.replace(/\s+/g, ' ').trim();
+  const texto = m.texto.replace(/\s+/g, ' ').trim() || (m.arquivo ? descricaoDoArquivo(m.arquivo) : '');
   if (m.tipo === 'SISTEMA') return texto;
   if (m.autorId === meuId) return `Você: ${texto}`;
   return grupo && m.autorNome ? `${m.autorNome.split(' ')[0]}: ${texto}` : texto;
@@ -90,4 +109,26 @@ export function previaDaMensagem(m: MensagemUI | null, meuId: string, grupo: boo
 /** Normaliza o texto digitado: tira espaços das pontas, mantém as quebras. */
 export function limparTexto(bruto: unknown): string {
   return typeof bruto === 'string' ? bruto.replace(/\r\n?/g, '\n').trim() : '';
+}
+
+/** Gravação de voz feita no chat (e não um arquivo de áudio qualquer). */
+export function ehAudioGravado(a: ArquivoChat): boolean {
+  return a.duracao !== null;
+}
+
+export function ehImagem(a: ArquivoChat): boolean {
+  return /^image\/(png|jpe?g|gif|webp|avif|heic|heif|bmp)$/.test(a.tipo);
+}
+
+/** 75 → "1:15". */
+export function duracaoTexto(segundos: number): string {
+  const s = Math.max(0, Math.round(segundos));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+/** Como o arquivo aparece na prévia da lista e nos avisos. */
+export function descricaoDoArquivo(a: ArquivoChat): string {
+  if (ehAudioGravado(a)) return `Áudio (${duracaoTexto(a.duracao!)})`;
+  if (ehImagem(a)) return 'Imagem';
+  return `Arquivo: ${a.nome}`;
 }

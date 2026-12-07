@@ -600,6 +600,14 @@ model Mensagem {
   criadaEm   DateTime  @default(now())
   editadaEm  DateTime?
   apagadaEm  DateTime?
+  /// Arquivo ou áudio no R2 (chat/<conversa>/<autor>/<uuid>); o texto vira legenda.
+  arquivoChave   String?
+  arquivoNome    String?
+  arquivoTipo    String?
+  arquivoTamanho Int?
+  /// Segundos do áudio gravado no chat; nulo nos demais arquivos.
+  audioDuracao   Int?
 
   @@index([conversaId, criadaEm])
+  @@index([arquivoChave])
 }

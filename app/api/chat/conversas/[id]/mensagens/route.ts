@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import {
-  avisar, CONVERSA_NAO_ENCONTRADA, idsDosParticipantes, mensagemUI, negado, participacao,
-  SELECAO_MENSAGEM, sessaoDoChat,
+  avisar, confirmarArquivoChat, CONVERSA_NAO_ENCONTRADA, idsDosParticipantes, mensagemUI, negado,
+  participacao, SELECAO_MENSAGEM, sessaoDoChat, type ArquivoConfirmado,
 } from '@/lib/chat-servidor';
 import { EVENTO_MENSAGEM, limparTexto, MENSAGENS_POR_PAGINA, TAMANHO_MAXIMO_MENSAGEM } from '@/lib/chat';
 
@@ -57,7 +57,8 @@ export async function POST(req: Request, { params }: Ctx) {
 
   const corpo = await req.json().catch(() => null);
   const texto = limparTexto(corpo?.texto);
-  if (!texto) return NextResponse.json({ erro: 'Escreva algo antes de enviar.' }, { status: 400 });
+  const comArquivo = corpo?.arquivo !== undefined && corpo?.arquivo !== null;
+  if (!texto && !comArquivo) return NextResponse.json({ erro: 'Escreva algo antes de enviar.' }, { status: 400 });
   if (texto.length > TAMANHO_MAXIMO_MENSAGEM) {
     return NextResponse.json({ erro: `A mensagem pode ter no máximo ${TAMANHO_MAXIMO_MENSAGEM} caracteres.` }, { status: 400 });
   }
@@ -72,8 +73,30 @@ export async function POST(req: Request, { params }: Ctx) {
     }
   }
 
+  let arquivo: ArquivoConfirmado | null = null;
+  if (comArquivo) {
+    const r = await confirmarArquivoChat(corpo.arquivo, id, check.sessao.sub);
+    if (!r.ok) return NextResponse.json({ erro: r.erro }, { status: 400 });
+    // A mesma chave não vira duas mensagens (reenvio de uma requisição repetida).
+    if (await prisma.mensagem.findFirst({ where: { arquivoChave: r.valor.chave }, select: { id: true } })) {
+      return NextResponse.json({ erro: 'Este arquivo já foi enviado.' }, { status: 409 });
+    }
+    arquivo = r.valor;
+  }
+
   const m = await prisma.mensagem.create({
-    data: { conversaId: id, autorId: check.sessao.sub, texto },
+    data: {
+      conversaId: id,
+      autorId: check.sessao.sub,
+      texto,
+      ...(arquivo ? {
+        arquivoChave: arquivo.chave,
+        arquivoNome: arquivo.nome,
+        arquivoTipo: arquivo.tipo,
+        arquivoTamanho: arquivo.tamanho,
+        audioDuracao: arquivo.duracao,
+      } : {}),
+    },
     select: SELECAO_MENSAGEM,
   });
   await prisma.$transaction([

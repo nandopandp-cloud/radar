@@ -751,3 +751,41 @@ export const IconePaleta = ({ size = 19, className }: P) => (
     <circle cx="14.5" cy="7" r="1.1" />
   </svg>
 );
+
+/** Microfone — gravar áudio no chat. */
+export const IconeMicrofone = ({ size = 19, className }: P) => (
+  <svg {...base(size)} className={className}>
+    <rect x="9" y="3" width="6" height="11" rx="3" />
+    <path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7" />
+  </svg>
+);
+
+/** Triângulo cheio — tocar. */
+export const IconeTocar = ({ size = 19, className }: P) => (
+  <svg {...base(size)} className={className}>
+    <path d="M8 5.5v13l10.5-6.5z" fill="currentColor" />
+  </svg>
+);
+
+/** Duas barras cheias — pausar. */
+export const IconePausar = ({ size = 19, className }: P) => (
+  <svg {...base(size)} className={className}>
+    <rect x="6.5" y="5" width="3.5" height="14" rx="1" fill="currentColor" />
+    <rect x="14" y="5" width="3.5" height="14" rx="1" fill="currentColor" />
+  </svg>
+);
+
+
+/** Setas para fora — ampliar a janela. */
+export const IconeAmpliar = ({ size = 19, className }: P) => (
+  <svg {...base(size)} className={className}>
+    <path d="M14 4h6v6M20 4l-6.5 6.5M10 20H4v-6M4 20l6.5-6.5" />
+  </svg>
+);
+
+/** Setas para dentro — reduzir a janela. */
+export const IconeReduzir = ({ size = 19, className }: P) => (
+  <svg {...base(size)} className={className}>
+    <path d="M19.5 10h-5.5V4.5M14 10l6-6M4.5 14H10v5.5M10 14l-6 6" />
+  </svg>
+);

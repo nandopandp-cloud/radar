@@ -1,10 +1,13 @@
+import { randomUUID } from 'node:crypto';
 import Pusher from 'pusher';
 import { NextResponse } from 'next/server';
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { sessaoAtual, type Sessao } from '@/lib/auth';
+import { limparNome, limparTipo, TAMANHO_MAXIMO, TAMANHO_MAXIMO_TEXTO } from '@/lib/anexos';
+import { apagarDoBucket, listarNoBucket, tamanhoNoBucket } from '@/lib/r2';
 import {
-  canalDoUsuario, EVENTO_CONVERSA, EVENTO_MENSAGEM,
+  canalDoUsuario, DURACAO_MAXIMA_AUDIO, EVENTO_CONVERSA, EVENTO_MENSAGEM,
   type ConversaUI, type MensagemUI,
 } from '@/lib/chat';
 
@@ -69,6 +72,10 @@ export const SELECAO_MENSAGEM = {
   criadaEm: true,
   editadaEm: true,
   apagadaEm: true,
+  arquivoNome: true,
+  arquivoTipo: true,
+  arquivoTamanho: true,
+  audioDuracao: true,
   autor: { select: { nome: true } },
 } satisfies Prisma.MensagemSelect;
 
@@ -85,6 +92,14 @@ export function mensagemUI(m: MensagemBanco): MensagemUI {
     criadaEm: m.criadaEm.toISOString(),
     editadaEm: m.editadaEm?.toISOString() ?? null,
     apagada: Boolean(m.apagadaEm),
+    arquivo: m.arquivoNome && !m.apagadaEm
+      ? {
+        nome: m.arquivoNome,
+        tipo: m.arquivoTipo ?? 'application/octet-stream',
+        tamanho: m.arquivoTamanho ?? 0,
+        duracao: m.audioDuracao,
+      }
+      : null,
   };
 }
 
@@ -163,6 +178,100 @@ export async function mensagemDoSistema(conversaId: string, texto: string): Prom
 /** Avisa que a conversa mudou (membros, nome, apagada): as telas recarregam. */
 export async function avisarConversa(usuarioIds: string[], conversaId: string): Promise<void> {
   await avisar(usuarioIds, EVENTO_CONVERSA, { conversaId });
+}
+
+/* ── Arquivos e áudios (R2) ─────────────────────────────────────────────── */
+
+const PREFIXO_CHAT = 'chat/';
+
+/**
+ * Cada envio fica na pasta da conversa e de quem envia: a mensagem só aceita
+ * chaves dessa pasta, então ninguém reaproveita o arquivo de outra conversa.
+ */
+export function novaChaveChat(conversaId: string, usuarioId: string): string {
+  return `${PREFIXO_CHAT}${conversaId}/${usuarioId}/${randomUUID()}`;
+}
+
+export type ArquivoConfirmado = {
+  chave: string; nome: string; tipo: string; tamanho: number; duracao: number | null;
+};
+
+/**
+ * Confere o arquivo que o navegador diz ter subido ao R2. O tamanho vem do
+ * bucket, não do cliente.
+ */
+export async function confirmarArquivoChat(
+  entrada: unknown, conversaId: string, usuarioId: string,
+): Promise<{ ok: true; valor: ArquivoConfirmado } | { ok: false; erro: string }> {
+  if (!entrada || typeof entrada !== 'object') return { ok: false, erro: 'Arquivo inválido.' };
+  const { chave, nome, tipo, duracao } = entrada as Record<string, unknown>;
+  const pasta = `${PREFIXO_CHAT}${conversaId}/${usuarioId}/`;
+  if (typeof chave !== 'string' || !chave.startsWith(pasta) || !/^[0-9a-f-]{36}$/.test(chave.slice(pasta.length))) {
+    return { ok: false, erro: 'Arquivo inválido.' };
+  }
+  if (typeof nome !== 'string' || !nome.trim()) return { ok: false, erro: 'Arquivo sem nome.' };
+
+  let segundos: number | null = null;
+  if (duracao !== undefined && duracao !== null) {
+    const n = Math.round(Number(duracao));
+    if (!Number.isFinite(n) || n < 0 || n > DURACAO_MAXIMA_AUDIO + 5) return { ok: false, erro: 'Duração do áudio inválida.' };
+    segundos = n;
+  }
+  const tipoLimpo = limparTipo(tipo);
+  // Só gravação de voz tem duração: um arquivo qualquer não vira "áudio".
+  if (segundos !== null && !tipoLimpo.startsWith('audio/')) return { ok: false, erro: 'Áudio inválido.' };
+
+  const tamanho = await tamanhoNoBucket(chave);
+  if (tamanho === null) return { ok: false, erro: 'O arquivo não chegou ao armazenamento. Tente enviar de novo.' };
+  if (tamanho === 0) return { ok: false, erro: 'O arquivo está vazio.' };
+  if (tamanho > TAMANHO_MAXIMO) {
+    await apagarDoBucket(chave);
+    return { ok: false, erro: `Cada arquivo pode ter no máximo ${TAMANHO_MAXIMO_TEXTO}.` };
+  }
+  return { ok: true, valor: { chave, nome: limparNome(nome), tipo: tipoLimpo, tamanho, duracao: segundos } };
+}
+
+/** Tira do bucket os arquivos de uma conversa que está para ser apagada. */
+export async function chavesDaConversa(conversaId: string): Promise<string[]> {
+  const ms = await prisma.mensagem.findMany({
+    where: { conversaId, arquivoChave: { not: null } },
+    select: { arquivoChave: true },
+  });
+  return ms.map((m) => m.arquivoChave!);
+}
+
+/** Apaga do R2 sem travar quem pediu: o que falhar, a limpeza diária pega. */
+export async function apagarArquivosChat(chaves: string[]): Promise<void> {
+  for (const chave of chaves) {
+    await apagarDoBucket(chave).catch((e) => console.error('[chat] R2:', e));
+  }
+}
+
+/** Folga para não apagar o que acabou de subir e ainda vai virar mensagem. */
+const CARENCIA_MS = 24 * 60 * 60 * 1000;
+const MAXIMO_POR_LIMPEZA = 300;
+
+/**
+ * Remove de chat/ o que nenhuma mensagem usa: envios abandonados e arquivos
+ * de conversas apagadas (o banco apaga as mensagens em cascata).
+ */
+export async function limparOrfaosChat(): Promise<number> {
+  const limite = Date.now() - CARENCIA_MS;
+  const antigos = (await listarNoBucket(PREFIXO_CHAT))
+    .filter((o) => o.modificadoEm.getTime() < limite)
+    .map((o) => o.chave);
+
+  const usadas = new Set<string>();
+  for (let i = 0; i < antigos.length; i += 1000) {
+    const ms = await prisma.mensagem.findMany({
+      where: { arquivoChave: { in: antigos.slice(i, i + 1000) } },
+      select: { arquivoChave: true },
+    });
+    for (const m of ms) usadas.add(m.arquivoChave!);
+  }
+  const orfas = antigos.filter((c) => !usadas.has(c)).slice(0, MAXIMO_POR_LIMPEZA);
+  for (const chave of orfas) await apagarDoBucket(chave);
+  return orfas.length;
 }
 
 /* ── Tempo real (Pusher) ───────────────────────────────────────────────── */

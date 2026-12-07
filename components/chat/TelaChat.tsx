@@ -4,16 +4,20 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { Avatar } from '@/components/Avatar';
 import { useDialogo } from '@/components/Dialogo';
 import {
-  IconeBalao, IconeBusca, IconeEnviar, IconeEquipe, IconeEsquerda, IconeLapis, IconeLixeira, IconeMais,
-  IconeUsuarioMais, IconeX,
+  IconeBalao, IconeBusca, IconeClipe, IconeEnviar, IconeEquipe, IconeEsquerda, IconeLapis, IconeLixeira,
+  IconeMais, IconeMicrofone, IconeUsuarioMais, IconeX,
 } from '@/components/icones';
+import {
+  ArquivoNaMensagem, pedirLinks, subirAoR2, useGravador, type ArquivoParaEnviar,
+} from '@/components/chat/AnexosChat';
 import { ModalGrupo } from '@/components/chat/ModalGrupo';
 import { ModalPessoas } from '@/components/chat/ModalPessoas';
 import { useChat, type AvisoChat } from '@/components/chat/ProvedorChat';
 import {
-  outraPessoa, previaDaMensagem, TAMANHO_MAXIMO_MENSAGEM, tituloDaConversa,
-  type ConversaUI, type MensagemUI,
+  duracaoTexto, ehAudioGravado, ehImagem, MAXIMO_ARQUIVOS_POR_ENVIO, outraPessoa, previaDaMensagem,
+  TAMANHO_MAXIMO_MENSAGEM, tituloDaConversa, type ConversaUI, type MensagemUI,
 } from '@/lib/chat';
+import { formatarTamanho, TAMANHO_MAXIMO, TAMANHO_MAXIMO_TEXTO } from '@/lib/anexos';
 import type { Notificar } from '@/lib/tipos';
 
 /** Sem tempo real, a conversa aberta confere edições e mensagens novas neste ritmo. */
@@ -21,7 +25,14 @@ const INTERVALO_CONVERSA_MS = 10_000;
 /** Mensagens seguidas da mesma pessoa, dentro deste intervalo, viram um bloco só. */
 const JUNTAR_MS = 5 * 60_000;
 
-export function TelaChat({ notificar }: { notificar: Notificar }) {
+export function TelaChat({
+  notificar,
+  controles,
+}: {
+  notificar: Notificar;
+  /** Botões da bandeja (ampliar, fechar), no topo da lista e da conversa. */
+  controles?: React.ReactNode;
+}) {
   const chat = useChat();
   const [busca, setBusca] = useState('');
   const [modal, setModal] = useState<'direta' | 'grupo' | null>(null);
@@ -64,7 +75,10 @@ export function TelaChat({ notificar }: { notificar: Notificar }) {
     <div className={`chat${atual ? ' chat-com-aberta' : ''}`}>
       <aside className="chat-lista">
         <div className="chat-lista-topo">
-          <h1 className="saudacao">Conversas</h1>
+          <div className="chat-lista-titulo">
+            <h1 className="saudacao">Conversas</h1>
+            {controles}
+          </div>
           <div className="chat-lista-botoes">
             <button className="btn btn-primario btn-pequeno" onClick={() => setModal('direta')}>
               <IconeMais size={15} /> Conversa
@@ -118,7 +132,7 @@ export function TelaChat({ notificar }: { notificar: Notificar }) {
 
       <section className="chat-painel">
         {atual ? (
-          <Conversa key={atual.id} conversa={atual} notificar={notificar} />
+          <Conversa key={atual.id} conversa={atual} notificar={notificar} controles={controles} />
         ) : (
           <div className="chat-vazio">
             <IconeBalao size={34} />
@@ -167,7 +181,9 @@ function FotoConversa({ conversa }: { conversa: ConversaUI }) {
 
 /* ── Conversa aberta ───────────────────────────────────────────────────── */
 
-function Conversa({ conversa, notificar }: { conversa: ConversaUI; notificar: Notificar }) {
+function Conversa({
+  conversa, notificar, controles,
+}: { conversa: ConversaUI; notificar: Notificar; controles?: React.ReactNode }) {
   const chat = useChat()!;
   const { confirmar } = useDialogo();
   // Funções estáveis do provedor: depender delas não refaz os efeitos a cada mensagem.
@@ -184,6 +200,10 @@ function Conversa({ conversa, notificar }: { conversa: ConversaUI; notificar: No
   const [selecionada, setSelecionada] = useState<string | null>(null);
   const [detalhes, setDetalhes] = useState(false);
   const [novasAbaixo, setNovasAbaixo] = useState(false);
+  /** Arquivos escolhidos, esperando o Enviar (o texto digitado vai de legenda). */
+  const [anexos, setAnexos] = useState<{ id: string; arquivo: File }[]>([]);
+  const [arrastando, setArrastando] = useState(false);
+  const seletor = useRef<HTMLInputElement>(null);
 
   const rolagem = useRef<HTMLDivElement>(null);
   const campo = useRef<HTMLTextAreaElement>(null);
@@ -206,7 +226,9 @@ function Conversa({ conversa, notificar }: { conversa: ConversaUI; notificar: No
       let base = atuais ?? [];
       for (const m of chegadas) {
         // A minha mensagem que chegou pelo tempo real antes da resposta do envio.
-        const pendente = m.autorId === meuId && base.find((x) => x.pendente && x.texto === m.texto);
+        const pendente = m.autorId === meuId && base.find((x) => (
+          x.pendente && x.texto === m.texto && (x.arquivo?.nome ?? null) === (m.arquivo?.nome ?? null)
+        ));
         if (pendente) base = base.filter((x) => x !== pendente);
         const i = base.findIndex((x) => x.id === m.id);
         base = i >= 0 ? base.map((x, j) => (j === i ? m : x)) : [...base, m];
@@ -311,12 +333,22 @@ function Conversa({ conversa, notificar }: { conversa: ConversaUI; notificar: No
 
   async function enviar() {
     const limpo = texto.trim();
-    if (!limpo || bloqueada) return;
+    if (bloqueada) return;
+    if (!limpo && anexos.length === 0 && !editando?.arquivo) return;
     if (limpo.length > TAMANHO_MAXIMO_MENSAGEM) {
       notificar(`A mensagem pode ter no máximo ${TAMANHO_MAXIMO_MENSAGEM} caracteres.`, 'erro');
       return;
     }
     if (editando) { await salvarEdicao(limpo); return; }
+    if (anexos.length > 0) {
+      const lista = anexos.map(({ arquivo }) => ({
+        arquivo, nome: arquivo.name || 'arquivo', tipo: arquivo.type || 'application/octet-stream', duracao: null,
+      }));
+      setAnexos([]);
+      setTexto('');
+      await enviarArquivos(lista, limpo);
+      return;
+    }
 
     const temporaria: MensagemUI = {
       id: `tmp-${Date.now()}-${Math.random()}`,
@@ -328,6 +360,7 @@ function Conversa({ conversa, notificar }: { conversa: ConversaUI; notificar: No
       criadaEm: new Date().toISOString(),
       editadaEm: null,
       apagada: false,
+      arquivo: null,
       pendente: true,
     };
     setTexto('');
@@ -352,6 +385,105 @@ function Conversa({ conversa, notificar }: { conversa: ConversaUI; notificar: No
     });
     chat.registrarEnviada(dados);
   }
+
+  /**
+   * Cada arquivo vira uma mensagem: aparece na hora com o progresso, sobe
+   * direto ao R2 e só então é registrado. A legenda vai no primeiro.
+   */
+  async function enviarArquivos(lista: ArquivoParaEnviar[], legenda: string) {
+    const grande = lista.find((a) => a.arquivo.size > TAMANHO_MAXIMO);
+    if (grande) { notificar(`"${grande.nome}" passa de ${TAMANHO_MAXIMO_TEXTO}. Envie um arquivo menor.`, 'erro'); return; }
+    const vazio = lista.find((a) => a.arquivo.size === 0);
+    if (vazio) { notificar(`"${vazio.nome}" está vazio.`, 'erro'); return; }
+
+    const agora = Date.now();
+    const temporarias: MensagemUI[] = lista.map((a, i) => ({
+      id: `tmp-${agora}-${i}-${Math.random()}`,
+      conversaId: conversa.id,
+      autorId: meuId,
+      autorNome: null,
+      texto: i === 0 ? legenda : '',
+      tipo: 'TEXTO',
+      criadaEm: new Date(agora + i).toISOString(),
+      editadaEm: null,
+      apagada: false,
+      arquivo: { nome: a.nome, tipo: a.tipo, tamanho: a.arquivo.size, duracao: a.duracao },
+      pendente: true,
+      progresso: 0,
+      local: a.tipo.startsWith('image/') ? URL.createObjectURL(a.arquivo) : undefined,
+    }));
+    ajuste.current = { tipo: 'fim' };
+    setMensagens((m) => [...(m ?? []), ...temporarias]);
+    const tirar = (id: string) => setMensagens((m) => (m ?? []).filter((x) => x.id !== id));
+    const soltar = (t: MensagemUI) => { if (t.local) URL.revokeObjectURL(t.local); };
+
+    let links: { chave: string; url: string }[];
+    try {
+      links = await pedirLinks(conversa.id, lista);
+    } catch (e) {
+      temporarias.forEach((t) => { tirar(t.id); soltar(t); });
+      if (legenda) setTexto((t) => t || legenda);
+      notificar((e as Error).message, 'erro');
+      return;
+    }
+
+    for (let i = 0; i < lista.length; i++) {
+      const a = lista[i];
+      const t = temporarias[i];
+      try {
+        await subirAoR2(links[i].url, a.arquivo, (p) => {
+          setMensagens((m) => (m ?? []).map((x) => (x.id === t.id ? { ...x, progresso: p } : x)));
+        });
+        const res = await fetch(`/api/chat/conversas/${conversa.id}/mensagens`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            texto: t.texto,
+            arquivo: { chave: links[i].chave, nome: a.nome, tipo: a.tipo, duracao: a.duracao },
+          }),
+        }).catch(() => null);
+        const dados = await res?.json().catch(() => null);
+        if (!res?.ok || !dados) throw new Error(dados?.erro ?? 'Confira a conexão e tente de novo.');
+        setMensagens((m) => {
+          const sem = (m ?? []).filter((x) => x.id !== t.id && x.id !== dados.id);
+          return [...sem, dados].sort((x, y) => x.criadaEm.localeCompare(y.criadaEm));
+        });
+        chat.registrarEnviada(dados);
+      } catch (e) {
+        tirar(t.id);
+        const oque = a.duracao !== null ? 'O áudio' : `"${a.nome}"`;
+        notificar(`${oque} não foi enviado. ${(e as Error).message === 'sem conexão' || (e as Error).message === 'envio recusado'
+          ? 'Confira a conexão e tente de novo.' : (e as Error).message}`, 'erro');
+      } finally {
+        soltar(t);
+      }
+    }
+  }
+
+  function adicionarAnexos(arquivos: File[]) {
+    if (arquivos.length === 0 || bloqueada || editando) return;
+    const grande = arquivos.find((f) => f.size > TAMANHO_MAXIMO);
+    if (grande) notificar(`"${grande.name}" passa de ${TAMANHO_MAXIMO_TEXTO} e ficou de fora.`, 'erro');
+    const aceitos = arquivos.filter((f) => f.size > 0 && f.size <= TAMANHO_MAXIMO);
+    setAnexos((atuais) => {
+      const juntos = [...atuais, ...aceitos.map((arquivo) => ({ id: `${Date.now()}-${Math.random()}`, arquivo }))];
+      if (juntos.length > MAXIMO_ARQUIVOS_POR_ENVIO) {
+        notificar(`Dá para enviar até ${MAXIMO_ARQUIVOS_POR_ENVIO} arquivos de cada vez.`, 'erro');
+      }
+      return juntos.slice(0, MAXIMO_ARQUIVOS_POR_ENVIO);
+    });
+    campo.current?.focus();
+  }
+
+  const avisarErro = useCallback((msg: string) => notificar(msg, 'erro'), [notificar]);
+  const gravador = useGravador((a) => { void enviarArquivos([a], ''); }, avisarErro);
+
+  /* Imagem que termina de carregar perto do fim: continua mostrando o fim. */
+  const aoCarregarImagem = useCallback((img: HTMLElement) => {
+    const el = rolagem.current;
+    if (!el) return;
+    if (el.scrollHeight - el.scrollTop - el.clientHeight - img.offsetHeight < 140) el.scrollTop = el.scrollHeight;
+  }, []);
 
   async function salvarEdicao(novo: string) {
     const alvo = editando!;
@@ -409,9 +541,27 @@ function Conversa({ conversa, notificar }: { conversa: ConversaUI; notificar: No
 
   const blocos = useMemo(() => agrupar(mensagens ?? []), [mensagens]);
   const titulo = tituloDaConversa(conversa, meuId);
+  const podeMandar = Boolean(texto.trim()) || anexos.length > 0 || Boolean(editando?.arquivo);
 
   return (
-    <div className="chat-conversa">
+    <div
+      className="chat-conversa"
+      onDragOver={(e) => {
+        if (bloqueada || editando || !e.dataTransfer.types.includes('Files')) return;
+        e.preventDefault();
+        setArrastando(true);
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setArrastando(false);
+      }}
+      onDrop={(e) => {
+        if (!e.dataTransfer.types.includes('Files')) return;
+        e.preventDefault();
+        setArrastando(false);
+        adicionarAnexos(Array.from(e.dataTransfer.files));
+      }}
+    >
+      {arrastando && <div className="chat-soltar"><IconeClipe size={26} /> Solte para anexar à conversa</div>}
       <header className="chat-conversa-topo">
         <button className="btn-icone chat-voltar" onClick={() => chat.setAberta(null)} aria-label="Voltar para as conversas">
           <IconeEsquerda size={20} />
@@ -426,10 +576,11 @@ function Conversa({ conversa, notificar }: { conversa: ConversaUI; notificar: No
           </div>
         </div>
         {grupo && (
-          <button className="btn btn-secundario btn-pequeno" onClick={() => setDetalhes(true)}>
-            <IconeEquipe size={15} /> Detalhes
+          <button className="btn btn-secundario btn-pequeno chat-detalhes" onClick={() => setDetalhes(true)} title="Detalhes do grupo">
+            <IconeEquipe size={15} /> <span>Detalhes</span>
           </button>
         )}
+        {controles}
       </header>
 
       <div
@@ -464,6 +615,7 @@ function Conversa({ conversa, notificar }: { conversa: ConversaUI; notificar: No
                 continua={b.continua}
                 selecionada={selecionada === b.mensagem.id}
                 avatar={b.mensagem.autorId ? chat.avatarDe(b.mensagem.autorId) : null}
+                aoCarregarImagem={aoCarregarImagem}
                 aoSelecionar={() => setSelecionada((s) => (s === b.mensagem.id ? null : b.mensagem.id))}
                 aoEditar={() => comecarEdicao(b.mensagem)}
                 aoApagar={() => void apagar(b.mensagem)}
@@ -499,33 +651,108 @@ function Conversa({ conversa, notificar }: { conversa: ConversaUI; notificar: No
               </button>
             </div>
           )}
-          <div className="chat-escrever-linha">
-            <textarea
-              ref={campo}
-              className="entrada chat-campo"
-              rows={1}
-              placeholder={grupo ? `Mensagem para ${titulo}` : `Mensagem para ${titulo.split(' ')[0]}`}
-              value={texto}
-              maxLength={TAMANHO_MAXIMO_MENSAGEM}
-              onChange={(e) => setTexto(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+          {anexos.length > 0 && (
+            <ul className="chat-anexos">
+              {anexos.map(({ id, arquivo }) => (
+                <li key={id} className="chat-anexo">
+                  <span className="chat-anexo-nome" title={arquivo.name}>{arquivo.name || 'arquivo'}</span>
+                  <span className="chat-anexo-tam">{formatarTamanho(arquivo.size)}</span>
+                  <button
+                    className="btn-icone"
+                    onClick={() => setAnexos((a) => a.filter((x) => x.id !== id))}
+                    aria-label={`Tirar ${arquivo.name}`}
+                  >
+                    <IconeX size={13} />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {gravador.estado === 'gravando' ? (
+            <div className="chat-escrever-linha chat-gravando">
+              <button className="btn-icone chat-gravar-descartar" onClick={() => gravador.parar(false)} aria-label="Descartar áudio" title="Descartar">
+                <IconeLixeira size={18} />
+              </button>
+              <div className="chat-gravando-info" role="status">
+                <span className="chat-gravando-ponto" />
+                Gravando · {duracaoTexto(gravador.segundos)}
+              </div>
+              <button className="btn btn-primario chat-enviar" onClick={() => gravador.parar(true)} aria-label="Enviar áudio" title="Enviar áudio">
+                <IconeEnviar size={17} />
+              </button>
+            </div>
+          ) : (
+            <div className="chat-escrever-linha">
+              {!editando && (
+                <>
+                  <input
+                    ref={seletor}
+                    type="file"
+                    multiple
+                    hidden
+                    onChange={(e) => { adicionarAnexos(Array.from(e.target.files ?? [])); e.target.value = ''; }}
+                  />
+                  <button
+                    className="btn-icone chat-clipe"
+                    onClick={() => seletor.current?.click()}
+                    aria-label="Anexar arquivos"
+                    title={`Anexar arquivos (até ${TAMANHO_MAXIMO_TEXTO} cada)`}
+                  >
+                    <IconeClipe size={19} />
+                  </button>
+                </>
+              )}
+              <textarea
+                ref={campo}
+                className="entrada chat-campo"
+                rows={1}
+                placeholder={anexos.length > 0
+                  ? 'Escreva uma legenda (opcional)'
+                  : grupo ? `Mensagem para ${titulo}` : `Mensagem para ${titulo.split(' ')[0]}`}
+                value={texto}
+                maxLength={TAMANHO_MAXIMO_MENSAGEM}
+                onChange={(e) => setTexto(e.target.value)}
+                onPaste={(e) => {
+                  const arquivos = Array.from(e.clipboardData.files);
+                  if (arquivos.length === 0 || editando) return;
                   e.preventDefault();
-                  void enviar();
-                }
-                if (e.key === 'Escape' && editando) { e.preventDefault(); cancelarEdicao(); }
-              }}
-            />
-            <button
-              className="btn btn-primario chat-enviar"
-              onClick={() => void enviar()}
-              disabled={!texto.trim()}
-              aria-label={editando ? 'Salvar edição' : 'Enviar'}
-            >
-              <IconeEnviar size={17} />
-            </button>
+                  adicionarAnexos(arquivos);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    void enviar();
+                  }
+                  if (e.key === 'Escape' && editando) { e.preventDefault(); cancelarEdicao(); }
+                }}
+              />
+              {podeMandar || editando ? (
+                <button
+                  className="btn btn-primario chat-enviar"
+                  onClick={() => void enviar()}
+                  disabled={!podeMandar}
+                  aria-label={editando ? 'Salvar edição' : 'Enviar'}
+                >
+                  <IconeEnviar size={17} />
+                </button>
+              ) : (
+                <button
+                  className="btn btn-secundario chat-enviar"
+                  onClick={() => void gravador.iniciar()}
+                  disabled={gravador.estado === 'pedindo'}
+                  aria-label="Gravar áudio"
+                  title="Gravar áudio"
+                >
+                  <IconeMicrofone size={18} />
+                </button>
+              )}
+            </div>
+          )}
+          <div className="chat-dica">
+            {gravador.estado === 'gravando'
+              ? 'Toque na seta para enviar o áudio ou na lixeira para descartar'
+              : 'Enter envia · Shift+Enter quebra a linha · arraste ou cole arquivos aqui'}
           </div>
-          <div className="chat-dica">Enter envia · Shift+Enter quebra a linha</div>
         </div>
       )}
 
@@ -537,7 +764,7 @@ function Conversa({ conversa, notificar }: { conversa: ConversaUI; notificar: No
 }
 
 function Balao({
-  m, minha, grupo, continua, selecionada, avatar, aoSelecionar, aoEditar, aoApagar,
+  m, minha, grupo, continua, selecionada, avatar, aoSelecionar, aoEditar, aoApagar, aoCarregarImagem,
 }: {
   m: MensagemUI;
   minha: boolean;
@@ -548,8 +775,11 @@ function Balao({
   aoSelecionar: () => void;
   aoEditar: () => void;
   aoApagar: () => void;
+  aoCarregarImagem: (el: HTMLElement) => void;
 }) {
   const comAcoes = minha && !m.apagada && !m.pendente;
+  const audio = m.arquivo !== null && ehAudioGravado(m.arquivo);
+  const soImagem = m.arquivo !== null && ehImagem(m.arquivo) && !m.texto;
   return (
     <div className={`chat-msg${minha ? ' minha' : ''}${continua ? ' continua' : ''}${selecionada ? ' selecionada' : ''}`}>
       {grupo && !minha && (
@@ -558,11 +788,18 @@ function Balao({
         </span>
       )}
       <div
-        className={`chat-balao${m.apagada ? ' apagada' : ''}${m.pendente ? ' pendente' : ''}`}
+        className={`chat-balao${m.apagada ? ' apagada' : ''}${m.pendente ? ' pendente' : ''}${m.arquivo ? ' com-arquivo' : ''}${soImagem ? ' so-imagem' : ''}`}
         onClick={(e) => { if (comAcoes) { e.stopPropagation(); aoSelecionar(); } }}
       >
         {grupo && !minha && !continua && <div className="chat-autor">{m.autorNome ?? 'Ex-membro'}</div>}
-        <div className="chat-texto">{m.apagada ? 'Mensagem apagada' : comLinks(m.texto)}</div>
+        {m.apagada ? (
+          <div className="chat-texto">Mensagem apagada</div>
+        ) : (
+          <>
+            {m.arquivo && <ArquivoNaMensagem m={m} aoCarregarImagem={aoCarregarImagem} />}
+            {m.texto && <div className="chat-texto">{comLinks(m.texto)}</div>}
+          </>
+        )}
         <div className="chat-hora">
           {m.editadaEm && !m.apagada ? 'editada · ' : ''}
           {m.pendente ? 'enviando…' : hora(m.criadaEm)}
@@ -570,9 +807,11 @@ function Balao({
       </div>
       {comAcoes && (
         <div className="chat-acoes">
-          <button className="btn-icone" onClick={aoEditar} aria-label="Editar mensagem" title="Editar">
-            <IconeLapis size={15} />
-          </button>
+          {!audio && (
+            <button className="btn-icone" onClick={aoEditar} aria-label={m.arquivo ? 'Editar legenda' : 'Editar mensagem'} title={m.arquivo ? 'Editar legenda' : 'Editar'}>
+              <IconeLapis size={15} />
+            </button>
+          )}
           <button className="btn-icone" onClick={aoApagar} aria-label="Apagar mensagem" title="Apagar">
             <IconeLixeira size={15} />
           </button>

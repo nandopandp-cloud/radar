@@ -17,7 +17,7 @@ import { GavetaOfensiva, ModalOfensiva } from '@/components/OfensivaRadar';
 import { ProvedorDialogo } from '@/components/Dialogo';
 import { ProvedorEdicaoGoogle } from '@/components/EdicaoGoogle';
 import { ProvedorChat } from '@/components/chat/ProvedorChat';
-import { TelaChat } from '@/components/chat/TelaChat';
+import { BandejaChat } from '@/components/chat/BandejaChat';
 import { metaAtual, type Ofensiva } from '@/lib/ofensiva';
 import { paraDiaISO } from '@/lib/datas';
 import { situacaoDe } from '@/lib/dominio';
@@ -27,7 +27,7 @@ import { calcularPrevistas, type RecorrenciaLista } from '@/lib/previstas';
 
 /** Abas que existem na URL. Vale conferir: ?aba= vem de fora e pode vir torto. */
 const ABAS: Aba[] = [
-  'painel', 'calendario', 'demandas', 'arquivos', 'chat', 'alertas', 'equipe', 'perfil',
+  'painel', 'calendario', 'demandas', 'arquivos', 'alertas', 'equipe', 'perfil',
 ];
 
 export function App({ sessao }: { sessao: SessaoUI }) {
@@ -53,7 +53,6 @@ export function App({ sessao }: { sessao: SessaoUI }) {
       && !(['painel', 'alertas', 'equipe'].includes(abaDaUrl) && sessao.perfil !== 'ADMIN')
       // Documentos: só para quem tem a área liberada ou recebeu algo compartilhado.
       && !(abaDaUrl === 'arquivos' && !sessao.documentos)
-      && !(abaDaUrl === 'chat' && !sessao.chat)
       ? (abaDaUrl as Aba)
       : abaPadrao;
 
@@ -217,7 +216,7 @@ export function App({ sessao }: { sessao: SessaoUI }) {
   return (
     <ProvedorDialogo>
     <ProvedorEdicaoGoogle ativo={Boolean(sessao.documentos)} notificar={notificar}>
-    <ProvedorChat ativo={Boolean(sessao.chat)} meuId={sessao.id} telaAberta={aba === 'chat'} notificar={notificar}>
+    <ProvedorChat ativo={Boolean(sessao.chat)} meuId={sessao.id} notificar={notificar}>
     <Casca
       sessao={sessao}
       aba={aba}
@@ -273,8 +272,6 @@ export function App({ sessao }: { sessao: SessaoUI }) {
         />
       ) : aba === 'arquivos' && sessao.documentos ? (
         <TelaArquivos notificar={notificar} sessaoId={sessao.id} />
-      ) : aba === 'chat' && sessao.chat ? (
-        <TelaChat notificar={notificar} />
       ) : aba === 'alertas' && sessao.perfil === 'ADMIN' ? (
         <TelaAlertas sessao={sessao} notificar={notificar} aoDisparar={carregar} />
       ) : aba === 'perfil' ? (
@@ -373,6 +370,8 @@ export function App({ sessao }: { sessao: SessaoUI }) {
           aoFechar={() => setBrinde(null)}
         />
       )}
+
+      <BandejaChat notificar={notificar} />
 
       <div className="toast-area">
         {toasts.map((t) => (

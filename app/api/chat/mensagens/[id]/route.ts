@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import {
-  avisar, idsDosParticipantes, mensagemUI, negado, participacao, SELECAO_MENSAGEM, sessaoDoChat,
+  apagarArquivosChat, avisar, idsDosParticipantes, mensagemUI, negado, participacao, SELECAO_MENSAGEM,
+  sessaoDoChat,
 } from '@/lib/chat-servidor';
 import { EVENTO_MENSAGEM, limparTexto, TAMANHO_MAXIMO_MENSAGEM } from '@/lib/chat';
 
@@ -13,7 +14,7 @@ type Ctx = { params: Promise<{ id: string }> };
 async function minhaMensagem(id: string, usuarioId: string) {
   const m = await prisma.mensagem.findUnique({
     where: { id },
-    select: { conversaId: true, autorId: true, tipo: true, apagadaEm: true },
+    select: { conversaId: true, autorId: true, tipo: true, apagadaEm: true, arquivoChave: true, audioDuracao: true },
   });
   if (!m || m.autorId !== usuarioId || m.tipo !== 'TEXTO') return null;
   if (!(await participacao(m.conversaId, usuarioId))) return null;
@@ -31,7 +32,9 @@ export async function PATCH(req: Request, { params }: Ctx) {
 
   const corpo = await req.json().catch(() => null);
   const texto = limparTexto(corpo?.texto);
-  if (!texto) return NextResponse.json({ erro: 'A mensagem não pode ficar vazia.' }, { status: 400 });
+  // Num arquivo, o texto é legenda e pode sair; áudio gravado não tem legenda.
+  if (m.audioDuracao !== null) return NextResponse.json({ erro: 'Áudio não se edita.' }, { status: 409 });
+  if (!texto && !m.arquivoChave) return NextResponse.json({ erro: 'A mensagem não pode ficar vazia.' }, { status: 400 });
   if (texto.length > TAMANHO_MAXIMO_MENSAGEM) {
     return NextResponse.json({ erro: `A mensagem pode ter no máximo ${TAMANHO_MAXIMO_MENSAGEM} caracteres.` }, { status: 400 });
   }
@@ -56,9 +59,15 @@ export async function DELETE(_req: Request, { params }: Ctx) {
   const atual = await prisma.mensagem.update({
     where: { id },
     // O texto sai do banco de verdade, não só da tela.
-    data: { texto: '', apagadaEm: m.apagadaEm ?? new Date() },
+    data: {
+      texto: '',
+      apagadaEm: m.apagadaEm ?? new Date(),
+      arquivoChave: null, arquivoNome: null, arquivoTipo: null, arquivoTamanho: null, audioDuracao: null,
+    },
     select: SELECAO_MENSAGEM,
   });
+  // O arquivo também sai do armazenamento, não só da tela.
+  if (m.arquivoChave) await apagarArquivosChat([m.arquivoChave]);
   const ui = mensagemUI(atual);
   await avisar(await idsDosParticipantes(m.conversaId), EVENTO_MENSAGEM, { conversaId: m.conversaId, mensagem: ui });
   return NextResponse.json(ui);

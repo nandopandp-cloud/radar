@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import {
-  avisarConversa, CONVERSA_NAO_ENCONTRADA, conversasDe, idsDosParticipantes, mensagemDoSistema,
+  apagarArquivosChat, avisarConversa, chavesDaConversa, CONVERSA_NAO_ENCONTRADA, conversasDe, idsDosParticipantes, mensagemDoSistema,
   negado, participacao, sessaoDoChat,
 } from '@/lib/chat-servidor';
 
@@ -84,7 +84,9 @@ export async function DELETE(_req: Request, { params }: Ctx) {
     select: { usuarioId: true, administrador: true, usuario: { select: { nome: true } } },
   });
   if (restantes.length === 0) {
+    const chaves = await chavesDaConversa(id);
     await prisma.conversa.delete({ where: { id } });
+    await apagarArquivosChat(chaves);
     await avisarConversa([usuarioId], id);
     return NextResponse.json({ ok: true, apagado: true });
   }

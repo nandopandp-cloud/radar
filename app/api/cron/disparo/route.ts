@@ -3,6 +3,7 @@ import { dispararAlertas } from '@/lib/disparo';
 import { gerarRecorrentes } from '@/lib/gerar-recorrentes';
 import { limparOrfaos } from '@/lib/anexos-servidor';
 import { limparOrfaosDocumentos } from '@/lib/documentos-servidor';
+import { limparOrfaosChat } from '@/lib/chat-servidor';
 
 export const dynamic = 'force-dynamic';
 // A apuração percorre todos os analistas e envia um e-mail por pessoa;
@@ -85,5 +86,11 @@ export async function GET(req: Request) {
     console.log(`[cron] ${documentosOrfaos} documento(s) órfão(s) removido(s) do R2`);
   }
 
-  return NextResponse.json({ ...resultado, recorrentes, anexosOrfaos, documentosOrfaos });
+  const chatOrfaos = await limparOrfaosChat().catch((e) => {
+    console.error('[cron] limpeza do chat no R2 falhou:', e);
+    return 0;
+  });
+  if (chatOrfaos > 0) console.log(`[cron] ${chatOrfaos} arquivo(s) do chat órfão(s) removido(s) do R2`);
+
+  return NextResponse.json({ ...resultado, recorrentes, anexosOrfaos, documentosOrfaos, chatOrfaos });
 }

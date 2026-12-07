@@ -164,8 +164,13 @@ export function Casca({
               <button
                 key={id}
                 className="nav-item"
-                aria-current={aba === id}
-                onClick={() => { aoTrocarAba(id); setMenuAberto(false); }}
+                aria-current={id === 'chat' ? Boolean(chat?.bandeja) : aba === id}
+                onClick={() => {
+                  // Conversas não é uma página: abre (ou minimiza) a bandeja sobre a tela atual.
+                  if (id === 'chat') chat?.setBandeja((b) => !b);
+                  else aoTrocarAba(id);
+                  setMenuAberto(false);
+                }}
                 /* Recolhida, o rótulo some da tela: o title vira a única pista. */
                 title={recolhida ? nome : undefined}
               >
@@ -238,7 +243,7 @@ export function Casca({
             {sessao.chat && sessao.perfil !== 'ADMIN' && (
               <button
                 className="topo-celular-botao"
-                onClick={() => aoTrocarAba('chat')}
+                onClick={() => chat?.setBandeja(true)}
                 aria-label={naoLidas > 0 ? `Conversas: ${naoLidas} não lidas` : 'Conversas'}
               >
                 <IconeBalao size={20} />

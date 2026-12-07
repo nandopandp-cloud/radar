@@ -1,8 +1,14 @@
-# Chat da equipe (aba Conversas)
+# Chat da equipe (Conversas)
 
 Conversas diretas (uma por dupla) e grupos de trabalho. As mensagens ficam no
 Postgres (tabelas Conversa, ParticipanteConversa, Mensagem); a entrega na hora
 é feita pelo Pusher Channels.
+
+Desde 07/12/2026 o chat não é mais uma página: é uma bandeja flutuante
+(components/chat/BandejaChat.tsx) aberta pelo botão redondo no canto inferior
+direito ou pelo item "Conversas" do menu, por cima de qualquer tela. Compacta
+(lista ou conversa) ou ampliada (as duas lado a lado); no celular ocupa a tela
+toda. Links antigos com `?aba=chat` abrem a bandeja.
 
 ## Quem vê
 
@@ -13,6 +19,23 @@ Liberado para toda a equipe em 08/12/2026 (Pusher configurado, `CHAT_PARA_TODOS=
 - Quem entrou na conta de outra pessoa por link de acesso não abre as
   conversas dela.
 - Ninguém lê conversa da qual não participa — nem admin do Radar.
+
+## Arquivos e áudios
+
+- Clipe, arrastar para a conversa ou colar (Ctrl+V) anexam até 10 arquivos por
+  vez, 10MB cada. Cada arquivo vira uma mensagem; o texto digitado vai de
+  legenda no primeiro.
+- Microfone (aparece com o campo vazio) grava voz pelo navegador
+  (MediaRecorder: WebM/Opus no Chrome, MP4 no Safari), até 10 minutos. A
+  duração medida ao gravar fica em `audioDuracao`, porque o WebM do Chrome
+  não a traz no arquivo.
+- O conteúdo vai direto do navegador ao R2, em `chat/<conversa>/<autor>/<uuid>`,
+  como os anexos de demanda (mesmo bucket e mesma regra de CORS). O envio da
+  mensagem confere a pasta e o tamanho no bucket.
+- `/api/chat/arquivos/<mensagemId>` confere se quem pede está na conversa e
+  redireciona para um link curto do R2 (`?baixar=1` força download).
+- Apagar a mensagem ou o grupo tira o arquivo do R2 na hora; o cron diário
+  apaga o que sobrar sem mensagem (envio abandonado, conversa apagada).
 
 ## Grupos
 

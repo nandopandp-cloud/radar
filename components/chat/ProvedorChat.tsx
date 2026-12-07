@@ -32,6 +32,9 @@ type Contexto = {
   avatarDe: (id: string) => string | null;
   aberta: string | null;
   setAberta: (id: string | null) => void;
+  /** A bandeja flutuante das conversas está aberta. */
+  bandeja: boolean;
+  setBandeja: (v: boolean | ((atual: boolean) => boolean)) => void;
   recarregar: () => Promise<ConversaUI[] | null>;
   /** Põe (ou atualiza) uma conversa na lista sem esperar a próxima carga. */
   guardarConversa: (c: ConversaUI) => void;
@@ -49,21 +52,34 @@ export function useChat(): Contexto | null {
   return useContext(Ctx);
 }
 
+const CHAVE_BANDEJA = 'radar:chat-bandeja';
+
 export function ProvedorChat({
   ativo,
   meuId,
-  telaAberta,
   notificar,
   children,
 }: {
   ativo: boolean;
   meuId: string;
-  /** A tela de conversas está à vista (decide se a mensagem nova vira aviso). */
-  telaAberta: boolean;
   notificar: Notificar;
   children: React.ReactNode;
 }) {
   const [conversas, setConversas] = useState<ConversaUI[] | null>(null);
+  /* A bandeja aberta sobrevive ao recarregar (só neste navegador). */
+  const [bandeja, setBandejaEstado] = useState(false);
+  useEffect(() => {
+    try { if (localStorage.getItem(CHAVE_BANDEJA) === '1') setBandejaEstado(true); } catch { /* sem armazenamento */ }
+  }, []);
+  const setBandeja = useCallback((v: boolean | ((atual: boolean) => boolean)) => {
+    setBandejaEstado((atual) => {
+      const nova = typeof v === 'function' ? v(atual) : v;
+      try { localStorage.setItem(CHAVE_BANDEJA, nova ? '1' : '0'); } catch { /* sem armazenamento */ }
+      return nova;
+    });
+  }, []);
+  /** A bandeja está à vista (decide se a mensagem nova vira aviso). */
+  const telaAberta = bandeja;
   const [pessoas, setPessoas] = useState<PessoaChat[]>([]);
   const [aberta, setAberta] = useState<string | null>(null);
   const ouvintes = useRef(new Set<(a: AvisoChat) => void>());
@@ -243,9 +259,9 @@ export function ProvedorChat({
   const avatarDe = useCallback((id: string) => avatares.get(id) ?? null, [avatares]);
 
   const valor = useMemo<Contexto>(() => ({
-    ativo, meuId, tempoReal, conversas, naoLidas, pessoas, avatarDe, aberta, setAberta,
+    ativo, meuId, tempoReal, conversas, naoLidas, pessoas, avatarDe, aberta, setAberta, bandeja, setBandeja,
     recarregar, guardarConversa, tirarConversa, registrarEnviada, marcarLida, ouvir,
-  }), [ativo, meuId, conversas, naoLidas, pessoas, avatarDe, aberta, recarregar, guardarConversa,
+  }), [ativo, meuId, conversas, naoLidas, pessoas, avatarDe, aberta, bandeja, setBandeja, recarregar, guardarConversa,
     tirarConversa, registrarEnviada, marcarLida, ouvir]);
 
   return <Ctx.Provider value={valor}>{children}</Ctx.Provider>;
