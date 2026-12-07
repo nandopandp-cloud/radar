@@ -49,6 +49,20 @@ Liberado para toda a equipe em 08/12/2026 (Pusher configurado, `CHAT_PARA_TODOS=
 - Apagar a mensagem ou o grupo tira o arquivo do R2 na hora; o cron diário
   apaga o que sobrar sem mensagem (envio abandonado, conversa apagada).
 
+## Status
+
+Cada pessoa escolhe no topo da lista de conversas: Disponível, Ocupado, Em
+reunião, Ausente ou Aparecer offline. A bolinha aparece na foto (lista,
+cabeçalho da conversa, membros do grupo, escolha de pessoas e rodapé da barra
+lateral) e o nome do status aparece no cabeçalho da conversa direta.
+
+- Estar conectado vem do canal de presença do Pusher (`presence-radar-chat`):
+  quem fecha o Radar vira Offline sozinho, sem nenhuma chamada periódica.
+- A escolha fica em `Usuario.statusChat` e chega aos outros pelo evento
+  `status` no canal de presença. Sem Pusher, só a escolha aparece (não dá para
+  saber quem está conectado).
+- "Aparecer offline": os outros veem Offline; a própria pessoa vê a escolha.
+
 ## Abrir e fechar
 
 A bandeja abre como um círculo que cresce a partir do botão redondo e fecha

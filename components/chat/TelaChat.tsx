@@ -9,6 +9,7 @@ import {
 } from '@/components/icones';
 import { ReacoesMensagem } from '@/components/chat/ReacoesMensagem';
 import { SeletorEmoji } from '@/components/chat/SeletorEmoji';
+import { ComStatus, PontoStatus, SeletorStatus } from '@/components/chat/StatusChat';
 import {
   ArquivoNaMensagem, pedirLinks, subirAoR2, useGravador, type ArquivoParaEnviar,
 } from '@/components/chat/AnexosChat';
@@ -16,7 +17,7 @@ import { ModalGrupo } from '@/components/chat/ModalGrupo';
 import { ModalPessoas } from '@/components/chat/ModalPessoas';
 import { useChat, type AvisoChat } from '@/components/chat/ProvedorChat';
 import {
-  duracaoTexto, ehAudioGravado, ehImagem, MAXIMO_ARQUIVOS_POR_ENVIO, minhaReacao, outraPessoa, previaDaMensagem,
+  duracaoTexto, ehAudioGravado, ehImagem, MAXIMO_ARQUIVOS_POR_ENVIO, minhaReacao, nomeDoStatus, outraPessoa, previaDaMensagem,
   REACOES, TAMANHO_MAXIMO_MENSAGEM, tituloDaConversa, trocarReacao, type ConversaUI, type MensagemUI,
   type ReacaoUI,
 } from '@/lib/chat';
@@ -82,6 +83,7 @@ export function TelaChat({
             <h1 className="saudacao">Conversas</h1>
             {controles}
           </div>
+          <SeletorStatus />
           <div className="chat-lista-botoes">
             <button className="btn btn-primario btn-pequeno" onClick={() => setModal('direta')}>
               <IconeMais size={15} /> Conversa
@@ -179,7 +181,8 @@ function FotoConversa({ conversa }: { conversa: ConversaUI }) {
     return <span className="avatar chat-avatar-grupo"><IconeEquipe size={18} /></span>;
   }
   const outra = outraPessoa(conversa, chat.meuId);
-  return <Avatar nome={outra?.nome ?? '?'} avatar={outra ? chat.avatarDe(outra.id) : null} />;
+  const foto = <Avatar nome={outra?.nome ?? '?'} avatar={outra ? chat.avatarDe(outra.id) : null} />;
+  return outra?.ativo ? <ComStatus id={outra.id}>{foto}</ComStatus> : foto;
 }
 
 /* ── Conversa aberta ───────────────────────────────────────────────────── */
@@ -619,7 +622,12 @@ function Conversa({
           <div className="chat-conversa-sub">
             {grupo
               ? conversa.participantes.map((p) => (p.id === meuId ? 'você' : p.nome.split(' ')[0])).join(', ')
-              : bloqueada ? 'Conta desativada no Radar' : 'Conversa direta'}
+              : bloqueada || !outra ? 'Conta desativada no Radar' : (
+                <span className="chat-conversa-status">
+                  <PontoStatus status={chat.statusDe(outra.id)} />
+                  {nomeDoStatus(chat.statusDe(outra.id))}
+                </span>
+              )}
           </div>
         </div>
         {grupo && (

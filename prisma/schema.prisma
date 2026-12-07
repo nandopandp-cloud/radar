@@ -20,6 +20,9 @@ model Usuario {
   /// ANALISTA vê apenas as próprias demandas; ADMIN vê as de todo o time.
   perfil    String   @default("ANALISTA") // ANALISTA | ADMIN
   ativo     Boolean  @default(true)
+  /// Status escolhido no chat: DISPONIVEL | OCUPADO | EM_REUNIAO | AUSENTE | OFFLINE ("aparecer offline").
+  /// Conectado ou não vem do Pusher; isto é só a escolha da pessoa.
+  statusChat String  @default("DISPONIVEL")
   /// Foto de perfil como data URI (data:image/...;base64,...), redimensionada
   /// no navegador antes do envio. Nulo = avatar de iniciais.
   avatar    String?

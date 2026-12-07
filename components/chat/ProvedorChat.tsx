@@ -2,8 +2,8 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  canalDoUsuario, EVENTO_CONVERSA, EVENTO_LIDA, EVENTO_MENSAGEM, previaDaMensagem, tituloDaConversa,
-  type ConversaUI, type MensagemUI, type PessoaChat,
+  CANAL_PRESENCA, canalDoUsuario, EVENTO_CONVERSA, EVENTO_LIDA, EVENTO_MENSAGEM, EVENTO_STATUS, ehStatusChat,
+  previaDaMensagem, tituloDaConversa, type ConversaUI, type MensagemUI, type PessoaChat, type StatusChat,
 } from '@/lib/chat';
 import type { Notificar } from '@/lib/tipos';
 import { liberarSomNaInteracao, primeiraAbaATocar, tocarSomDeMensagem } from '@/components/chat/somChat';
@@ -49,6 +49,14 @@ type Contexto = {
   /** forcar: avisa o servidor mesmo que a lista ainda não conte nada como não lido. */
   marcarLida: (conversaId: string, forcar?: boolean) => void;
   ouvir: (fn: (a: AvisoChat) => void) => () => void;
+  /**
+   * O status que os outros veem de uma pessoa: offline se ela não está com o
+   * Radar aberto (ou escolheu aparecer offline); senão, o que ela escolheu.
+   */
+  statusDe: (id: string) => StatusChat;
+  /** O que eu escolhi (pode ser "aparecer offline"). */
+  meuStatus: StatusChat;
+  setMeuStatus: (s: StatusChat) => void;
 };
 
 const Ctx = createContext<Contexto | null>(null);
@@ -198,15 +206,47 @@ export function ProvedorChat({
     void fetch(`/api/chat/conversas/${conversaId}/lida`, { method: 'POST' }).catch(() => {});
   }, []);
 
-  /* Primeira carga: conversas e a lista de pessoas (nome e foto). */
+  /* Status: o que cada pessoa escolheu (do servidor) e quem está conectado (do Pusher). */
+  const [statusEscolhido, setStatusEscolhido] = useState<Record<string, StatusChat>>({});
+  /** Quem está com o Radar aberto agora; nulo sem tempo real (aí não dá para saber). */
+  const [conectados, setConectados] = useState<Set<string> | null>(null);
+  const carregarStatus = useCallback(async () => {
+    const r = await fetch('/api/chat/status').catch(() => null);
+    const dados = await r?.json().catch(() => null);
+    if (r?.ok && dados?.status) setStatusEscolhido(dados.status);
+  }, []);
+  const meuStatus = statusEscolhido[meuId] ?? 'DISPONIVEL';
+  const meuStatusAtual = useRef(meuStatus);
+  meuStatusAtual.current = meuStatus;
+  const statusDe = useCallback((id: string): StatusChat => {
+    const escolhido = statusEscolhido[id] ?? 'DISPONIVEL';
+    if (id === meuId) return escolhido;
+    if (conectados && !conectados.has(id)) return 'OFFLINE';
+    return escolhido;
+  }, [statusEscolhido, conectados, meuId]);
+  const setMeuStatus = useCallback((s: StatusChat) => {
+    const antes = meuStatusAtual.current;
+    setStatusEscolhido((m) => ({ ...m, [meuId]: s }));
+    void fetch('/api/chat/status', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ status: s }),
+    }).then((r) => { if (!r.ok) throw new Error(); }).catch(() => {
+      setStatusEscolhido((m) => ({ ...m, [meuId]: antes }));
+      notificar('Não foi possível trocar o status.', 'erro');
+    });
+  }, [meuId, notificar]);
+
+  /* Primeira carga: conversas, a lista de pessoas (nome e foto) e os status. */
   useEffect(() => {
     if (!ativo) return;
     void recarregar();
+    void carregarStatus();
     void fetch('/api/usuarios/mencionaveis')
       .then((r) => (r.ok ? r.json() : []))
       .then((l: PessoaChat[]) => setPessoas(Array.isArray(l) ? l : []))
       .catch(() => {});
-  }, [ativo, recarregar]);
+  }, [ativo, recarregar, carregarStatus]);
 
   /* Ao voltar para a aba do Radar, confere o que chegou enquanto estava fora. */
   useEffect(() => {
@@ -257,6 +297,28 @@ export function ProvedorChat({
         emitir({ tipo: 'mensagem', conversaId: d.conversaId, mensagem: d.mensagem });
       });
       canal.bind(EVENTO_CONVERSA, () => { void recarregar(); });
+
+      // Presença: quem está conectado, e trocas de status da equipe.
+      type Membros = { each: (fn: (m: { id: string }) => void) => void };
+      const presenca = pusher.subscribe(CANAL_PRESENCA);
+      presenca.bind('pusher:subscription_succeeded', (membros: Membros) => {
+        const ids = new Set<string>();
+        membros.each((m) => ids.add(m.id));
+        setConectados(ids);
+      });
+      presenca.bind('pusher:member_added', (m: { id: string }) => {
+        setConectados((atual) => new Set(atual ?? []).add(m.id));
+      });
+      presenca.bind('pusher:member_removed', (m: { id: string }) => {
+        setConectados((atual) => {
+          const novo = new Set(atual ?? []);
+          novo.delete(m.id);
+          return novo;
+        });
+      });
+      presenca.bind(EVENTO_STATUS, (d: { id: string; status: unknown }) => {
+        if (ehStatusChat(d.status)) setStatusEscolhido((m) => ({ ...m, [d.id]: d.status as StatusChat }));
+      });
       canal.bind(EVENTO_LIDA, (d: { conversaId: string }) => {
         setConversas((lista) => lista?.map((x) => (x.id === d.conversaId ? { ...x, naoLidas: 0 } : x)) ?? lista);
       });
@@ -264,14 +326,14 @@ export function ProvedorChat({
       // Caiu e voltou a conexão: pode ter chegado algo no meio.
       let jaConectou = false;
       pusher.connection.bind('connected', () => {
-        if (jaConectou) { void recarregar(); emitir({ tipo: 'sincronizar' }); }
+        if (jaConectou) { void recarregar(); void carregarStatus(); emitir({ tipo: 'sincronizar' }); }
         jaConectou = true;
       });
 
       desligar = () => pusher.disconnect();
     });
     return () => { vivo = false; desligar(); };
-  }, [ativo, meuId, recarregar, emitir, aplicarMensagem, avisarNova, estaVendo]);
+  }, [ativo, meuId, recarregar, carregarStatus, emitir, aplicarMensagem, avisarNova, estaVendo]);
 
   const naoLidas = useMemo(
     () => (conversas ?? []).reduce((s, c) => s + (c.naoLidas > 0 ? c.naoLidas : 0), 0),
@@ -288,8 +350,9 @@ export function ProvedorChat({
   const valor = useMemo<Contexto>(() => ({
     ativo, meuId, tempoReal, conversas, naoLidas, pessoas, avatarDe, aberta, setAberta, bandeja, setBandeja,
     som, setSom, recarregar, guardarConversa, tirarConversa, registrarEnviada, marcarLida, ouvir,
+    statusDe, meuStatus, setMeuStatus,
   }), [ativo, meuId, conversas, naoLidas, pessoas, avatarDe, aberta, bandeja, setBandeja, som, setSom, recarregar, guardarConversa,
-    tirarConversa, registrarEnviada, marcarLida, ouvir]);
+    tirarConversa, registrarEnviada, marcarLida, ouvir, statusDe, meuStatus, setMeuStatus]);
 
   return <Ctx.Provider value={valor}>{children}</Ctx.Provider>;
 }

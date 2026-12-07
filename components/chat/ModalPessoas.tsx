@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { Avatar } from '@/components/Avatar';
+import { ComStatus } from '@/components/chat/StatusChat';
 import { IconeBusca, IconeX } from '@/components/icones';
 import { TAMANHO_MAXIMO_NOME_GRUPO, type PessoaChat } from '@/lib/chat';
 
@@ -123,7 +124,7 @@ export function ModalPessoas({
                       disabled={enviando}
                     >
                       {multiplo && <span className={`drive-caixa${marcado ? ' marcada' : ''}`} aria-hidden="true" />}
-                      <Avatar nome={p.nome} avatar={p.avatar} tamanho="sm" />
+                      <ComStatus id={p.id}><Avatar nome={p.nome} avatar={p.avatar} tamanho="sm" /></ComStatus>
                       <span className="drive-item-nome">{p.nome}</span>
                     </button>
                   </li>

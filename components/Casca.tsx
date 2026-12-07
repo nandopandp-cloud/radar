@@ -9,6 +9,7 @@ import {
 import { Avatar } from '@/components/Avatar';
 import { RodapeCreditos } from '@/components/RodapeCreditos';
 import { useChat } from '@/components/chat/ProvedorChat';
+import { ComStatus } from '@/components/chat/StatusChat';
 import type { SessaoUI } from '@/lib/tipos';
 
 export type Aba =
@@ -202,7 +203,7 @@ export function Casca({
             onClick={() => { aoTrocarAba('perfil'); setMenuAberto(false); }}
             title={recolhida ? sessao.nome : 'Minha conta'}
           >
-            <Avatar nome={sessao.nome} avatar={sessao.avatar} />
+            <ComStatus id={sessao.id}><Avatar nome={sessao.nome} avatar={sessao.avatar} /></ComStatus>
             <div className="perfil-texto">
               <div className="perfil-nome">{sessao.nome}</div>
               <div className="perfil-cargo">{cargo}</div>
@@ -265,7 +266,7 @@ export function Casca({
               onClick={() => aoTrocarAba('perfil')}
               aria-label="Minha conta"
             >
-              <Avatar nome={sessao.nome} avatar={sessao.avatar} />
+              <ComStatus id={sessao.id}><Avatar nome={sessao.nome} avatar={sessao.avatar} /></ComStatus>
             </button>
           </div>
         </header>

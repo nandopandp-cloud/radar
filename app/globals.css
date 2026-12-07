@@ -4246,3 +4246,51 @@ a.chat-arq-nome:hover { text-decoration: underline !important; }
   .chat-campo { min-height: 64px; max-height: 180px; font-size: 16px; }
   .chat-mensagens { padding: 12px 10px 8px; }
 }
+
+/* ── Status no chat (disponível, ocupado, em reunião, ausente, offline) ── */
+.status-ponto {
+  display: inline-block; flex-shrink: 0; width: 10px; height: 10px; border-radius: 50%;
+  background: var(--status-cor); box-sizing: border-box;
+}
+.status-disponivel { --status-cor: #22c55e; }
+.status-ocupado { --status-cor: #ef4444; }
+.status-em-reuniao { --status-cor: #8b5cf6; }
+.status-ausente { --status-cor: #f59e0b; }
+.status-offline { --status-cor: transparent; border: 2px solid #94a3b8; }
+.com-status { position: relative; display: inline-flex; flex-shrink: 0; }
+.status-ponto.no-canto {
+  position: absolute; right: -2px; bottom: -2px; width: 12px; height: 12px;
+  box-shadow: 0 0 0 2px var(--superficie);
+}
+.status-ponto.no-canto.status-offline { background: var(--superficie); }
+.avatar-sm + .status-ponto.no-canto { width: 10px; height: 10px; right: -1px; bottom: -1px; }
+.status-ponto { transition: background-color .2s, border-color .2s; }
+
+.status-seletor { position: relative; margin: -2px 0 10px; }
+.status-botao {
+  display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 10px 0 9px;
+  border: 1px solid var(--borda); border-radius: 999px; background: var(--superficie);
+  font-size: 12.5px; font-weight: 600; color: var(--tinta-media); cursor: pointer;
+  transition: border-color .12s, background .12s;
+}
+.status-botao:hover, .status-botao.aberto { border-color: var(--borda-forte); background: var(--fundo); }
+.status-botao svg { color: var(--tinta-tenue); transition: transform .15s; }
+.status-botao.aberto svg { transform: rotate(180deg); }
+.status-menu {
+  position: absolute; top: calc(100% + 6px); left: 0; z-index: 8; width: 250px; margin: 0; padding: 5px;
+  list-style: none; background: var(--superficie); border: 1px solid var(--borda); border-radius: 14px;
+  box-shadow: 0 16px 40px rgba(15, 23, 42, .18); animation: chat-quem-surgir-baixo .16s cubic-bezier(.22, 1, .36, 1);
+}
+.status-opcao {
+  width: 100%; display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: none; border-radius: 10px;
+  background: none; text-align: left; cursor: pointer;
+}
+.status-opcao:hover { background: var(--fundo); }
+.status-opcao.atual { background: var(--marca-clara); }
+.status-opcao-texto { display: flex; flex-direction: column; min-width: 0; }
+.status-opcao-nome { font-size: 13px; font-weight: 600; color: var(--tinta); }
+.status-opcao-desc { font-size: 11.5px; color: var(--tinta-tenue); }
+.chat-conversa-status { display: inline-flex; align-items: center; gap: 6px; }
+.chat-conversa-status .status-ponto { width: 8px; height: 8px; }
+.chat-conversa-status .status-ponto.status-offline { border-width: 1.5px; }
+@media (prefers-reduced-motion: reduce) { .status-menu { animation: none; } }

@@ -109,6 +109,33 @@ export type ConversaUI = {
 /** Pessoa que pode entrar numa conversa (recorte mínimo: sem e-mail nem perfil). */
 export type PessoaChat = { id: string; nome: string; avatar: string | null };
 
+/* ── Status (disponível, ocupado…) ─────────────────────────────────────── */
+
+export type StatusChat = 'DISPONIVEL' | 'OCUPADO' | 'EM_REUNIAO' | 'AUSENTE' | 'OFFLINE';
+
+/** O que a pessoa pode escolher, na ordem do menu. */
+export const STATUS_CHAT: { valor: StatusChat; nome: string; descricao: string }[] = [
+  { valor: 'DISPONIVEL', nome: 'Disponível', descricao: 'Pode chamar' },
+  { valor: 'OCUPADO', nome: 'Ocupado', descricao: 'Focado; responde quando der' },
+  { valor: 'EM_REUNIAO', nome: 'Em reunião', descricao: 'Responde depois da reunião' },
+  { valor: 'AUSENTE', nome: 'Ausente', descricao: 'Longe do computador' },
+  { valor: 'OFFLINE', nome: 'Aparecer offline', descricao: 'Os outros veem você como offline' },
+];
+
+export function ehStatusChat(v: unknown): v is StatusChat {
+  return typeof v === 'string' && STATUS_CHAT.some((s) => s.valor === v);
+}
+
+/** Nome para mostrar a quem vê o status (o "aparecer offline" aparece só como Offline). */
+export function nomeDoStatus(s: StatusChat): string {
+  return s === 'OFFLINE' ? 'Offline' : STATUS_CHAT.find((x) => x.valor === s)?.nome ?? 'Disponível';
+}
+
+/** Canal de presença do Pusher: diz quem está com o Radar aberto agora. */
+export const CANAL_PRESENCA = 'presence-radar-chat';
+/** Evento no canal de presença: alguém trocou o status. */
+export const EVENTO_STATUS = 'status';
+
 /** Eventos que o servidor manda pelo canal de tempo real de cada pessoa. */
 export const EVENTO_MENSAGEM = 'mensagem';
 export const EVENTO_CONVERSA = 'conversa';

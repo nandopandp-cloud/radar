@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { Avatar } from '@/components/Avatar';
+import { ComStatus } from '@/components/chat/StatusChat';
 import { useDialogo } from '@/components/Dialogo';
 import { MenuAcoes, type AcaoMenu } from '@/components/MenuAcoes';
 import { IconeUsuarioMais, IconeX } from '@/components/icones';
@@ -187,7 +188,7 @@ export function ModalGrupo({
                 : [];
               return (
                 <li key={p.id} className="chat-membro">
-                  <Avatar nome={p.nome} avatar={chat.avatarDe(p.id)} tamanho="sm" />
+                  <ComStatus id={p.id}><Avatar nome={p.nome} avatar={chat.avatarDe(p.id)} tamanho="sm" /></ComStatus>
                   <span className="drive-item-nome">
                     {p.nome}{souEu ? ' (você)' : ''}
                     {!p.ativo && <span className="chat-membro-inativo"> · conta desativada</span>}
