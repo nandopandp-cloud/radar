@@ -7,6 +7,7 @@ import {
 } from '@/lib/chat';
 import type { Notificar } from '@/lib/tipos';
 import { liberarSomNaInteracao, primeiraAbaATocar, tocarSomDeMensagem } from '@/components/chat/somChat';
+import { useAvisoNaAba } from '@/components/chat/avisoNaAba';
 
 const CHAVE_PUSHER = process.env.NEXT_PUBLIC_PUSHER_KEY ?? '';
 const CLUSTER_PUSHER = process.env.NEXT_PUBLIC_PUSHER_CLUSTER ?? '';
@@ -92,6 +93,8 @@ export function ProvedorChat({
     try { localStorage.setItem(CHAVE_SOM, v ? '1' : '0'); } catch { /* sem armazenamento */ }
     if (v) tocarSomDeMensagem();
   }, []);
+  /** Faz a aba piscar (definido mais abaixo, quando o total de não lidas existe). */
+  const chamarNaAba = useRef<(texto: string) => void>(() => {});
   const somLigado = useRef(som);
   somLigado.current = som;
   useEffect(() => (ativo ? liberarSomNaInteracao() : undefined), [ativo]);
@@ -128,6 +131,10 @@ export function ProvedorChat({
     const curta = previa.length > 90 ? `${previa.slice(0, 90)}…` : previa;
     avisar.current(c.tipo === 'GRUPO' ? `${titulo} · ${curta}` : `${titulo}: ${curta}`, 'info');
     if (somLigado.current && primeiraAbaATocar(m.id)) tocarSomDeMensagem();
+    const quem = m.autorNome?.split(' ')[0];
+    chamarNaAba.current(c.tipo === 'GRUPO'
+      ? `💬 ${quem ? `${quem} em ` : ''}${titulo}`
+      : `💬 ${titulo.split(' ')[0]} mandou mensagem`);
   }, [meuId, estaVendo]);
 
   const recarregar = useCallback(async () => {
@@ -271,12 +278,9 @@ export function ProvedorChat({
     [conversas],
   );
 
-  /* O total de não lidas aparece também no título da aba do navegador. */
-  useEffect(() => {
-    if (!ativo) return;
-    const base = document.title.replace(/^\(\d+\)\s*/, '');
-    document.title = naoLidas > 0 ? `(${naoLidas}) ${base}` : base;
-  }, [ativo, naoLidas]);
+  /* Contador no ícone e no título da aba; pisca quando chega mensagem com a pessoa fora. */
+  const { chamar } = useAvisoNaAba(ativo, naoLidas);
+  chamarNaAba.current = chamar;
 
   const avatares = useMemo(() => new Map(pessoas.map((p) => [p.id, p.avatar])), [pessoas]);
   const avatarDe = useCallback((id: string) => avatares.get(id) ?? null, [avatares]);

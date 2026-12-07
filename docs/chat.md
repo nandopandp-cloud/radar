@@ -20,6 +20,18 @@ Liberado para toda a equipe em 08/12/2026 (Pusher configurado, `CHAT_PARA_TODOS=
   conversas dela.
 - Ninguém lê conversa da qual não participa — nem admin do Radar.
 
+## Avisos de mensagem nova
+
+- Som curto (components/chat/somChat.ts, Web Audio) quando chega mensagem de
+  outra pessoa fora da conversa à vista; sino na bandeja liga/desliga.
+- Contador vermelho no ícone da aba e "(n)" no título enquanto houver não
+  lidas. Chegou mensagem com a pessoa em outra aba ou outro programa: ícone e
+  título piscam ("💬 Fulano mandou mensagem") até ela voltar
+  (components/chat/avisoNaAba.ts; o relógio roda num Worker porque o Chrome
+  reduz timers de abas escondidas). Com a aba escondida, quem entrega é o
+  Pusher — sem ele, a conferência periódica só roda com a aba à vista.
+- Botão flutuante pulsa com não lidas.
+
 ## Arquivos e áudios
 
 - Clipe, arrastar para a conversa ou colar (Ctrl+V) anexam até 10 arquivos por
