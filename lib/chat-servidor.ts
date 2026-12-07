@@ -54,7 +54,7 @@ export async function sessaoDoChat(): Promise<{ ok: true; sessao: Sessao } | Neg
 export async function participacao(conversaId: string, usuarioId: string) {
   const p = await prisma.participanteConversa.findUnique({
     where: { conversaId_usuarioId: { conversaId, usuarioId } },
-    select: { administrador: true, conversa: { select: { id: true, tipo: true, nome: true } } },
+    select: { administrador: true, limpaAte: true, conversa: { select: { id: true, tipo: true, nome: true } } },
   });
   return p;
 }
@@ -165,7 +165,7 @@ export async function conversasDe(
       ultimaEm: true,
       participantes: {
         orderBy: { entrouEm: 'asc' },
-        select: { administrador: true, usuario: { select: { id: true, nome: true, ativo: true } } },
+        select: { administrador: true, limpaAte: true, usuario: { select: { id: true, nome: true, ativo: true } } },
       },
       mensagens: { orderBy: { criadaEm: 'desc' }, take: 1, select: SELECAO_MENSAGEM },
     },
@@ -184,8 +184,19 @@ export async function conversasDe(
   const naoLidas = new Map(contagens.map((c) => [c.conversaId, c.n]));
 
   return conversas
-    // Conversa direta sem nenhuma mensagem só aparece para quem a abriu.
-    .filter((c) => mostrarVazias || c.tipo === 'GRUPO' || c.mensagens.length > 0 || c.criadaPorId === usuarioId)
+    .map((c) => {
+      // Apagada para mim: o que veio até ali não conta (nem como última mensagem).
+      const limpa = c.participantes.find((p) => p.usuario.id === usuarioId)?.limpaAte ?? null;
+      const ultima = c.mensagens[0] && (!limpa || c.mensagens[0].criadaEm > limpa) ? c.mensagens[0] : null;
+      return { ...c, limpa, ultima };
+    })
+    .filter((c) => {
+      if (mostrarVazias || c.ultima) return true;
+      // Apagada por mim e nada novo desde então: fora da lista.
+      if (c.limpa) return false;
+      // Conversa direta sem nenhuma mensagem só aparece para quem a abriu.
+      return c.tipo === 'GRUPO' || c.criadaPorId === usuarioId;
+    })
     .map((c) => ({
       id: c.id,
       tipo: c.tipo === 'GRUPO' ? 'GRUPO' : 'DIRETA',
@@ -194,7 +205,7 @@ export async function conversasDe(
       participantes: c.participantes.map((p) => ({
         id: p.usuario.id, nome: p.usuario.nome, ativo: p.usuario.ativo, administrador: p.administrador,
       })),
-      ultima: c.mensagens[0] ? mensagemUI(c.mensagens[0]) : null,
+      ultima: c.ultima ? mensagemUI(c.ultima) : null,
       ultimaEm: c.ultimaEm.toISOString(),
       naoLidas: naoLidas.get(c.id) ?? 0,
       souAdministrador: c.participantes.some((p) => p.usuario.id === usuarioId && p.administrador),

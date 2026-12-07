@@ -3,6 +3,7 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Avatar } from '@/components/Avatar';
 import { useDialogo } from '@/components/Dialogo';
+import { MenuAcoes } from '@/components/MenuAcoes';
 import {
   IconeBalao, IconeBusca, IconeClipe, IconeEquipe, IconeEncaminhar, IconeMandar, IconeResponder, IconeEsquerda, IconeLapis, IconeLixeira,
   IconeEmoji, IconeMais, IconeMicrofone, IconeUsuarioMais, IconeX,
@@ -20,7 +21,7 @@ import { ModalPessoas } from '@/components/chat/ModalPessoas';
 import { useChat, type AvisoChat } from '@/components/chat/ProvedorChat';
 import {
   duracaoTexto, ehAudioGravado, ehImagem, MAXIMO_ARQUIVOS_POR_ENVIO, minhaReacao, nomeDoStatus, outraPessoa, previaDaMensagem,
-  citacaoDe, REACOES, TAMANHO_MAXIMO_MENSAGEM, tituloDaConversa, trocarReacao, type ConversaUI, type MensagemUI,
+  citacaoDe, MAXIMO_MENSAGENS_ENCAMINHAR, REACOES, TAMANHO_MAXIMO_MENSAGEM, tituloDaConversa, trocarReacao, type ConversaUI, type MensagemUI,
   type ReacaoUI,
 } from '@/lib/chat';
 import { formatarTamanho, TAMANHO_MAXIMO, TAMANHO_MAXIMO_TEXTO } from '@/lib/anexos';
@@ -215,8 +216,31 @@ export function Conversa({
   const [editando, setEditando] = useState<MensagemUI | null>(null);
   /** A mensagem que está sendo respondida (aparece citada em cima do campo). */
   const [respondendo, setRespondendo] = useState<MensagemUI | null>(null);
-  /** A mensagem escolhida para encaminhar (abre a escolha de destinos). */
-  const [encaminhando, setEncaminhando] = useState<MensagemUI | null>(null);
+  /**
+   * Seleção para encaminhar: "Encaminhar" numa mensagem liga o modo de seleção
+   * com ela marcada; dá para marcar outras e encaminhar todas de uma vez.
+   */
+  const [selecao, setSelecao] = useState<string[] | null>(null);
+  const [escolhendoDestino, setEscolhendoDestino] = useState(false);
+  const sairDaSelecao = useCallback(() => { setSelecao(null); setEscolhendoDestino(false); }, []);
+  function marcarParaEncaminhar(id: string) {
+    setSelecao((s) => {
+      if (!s) return [id];
+      if (s.includes(id)) return s.filter((x) => x !== id);
+      if (s.length >= MAXIMO_MENSAGENS_ENCAMINHAR) {
+        notificar(`Dá para encaminhar no máximo ${MAXIMO_MENSAGENS_ENCAMINHAR} mensagens de uma vez.`, 'info');
+        return s;
+      }
+      return [...s, id];
+    });
+  }
+  /* Esc sai da seleção. */
+  useEffect(() => {
+    if (!selecao || escolhendoDestino) return;
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') sairDaSelecao(); };
+    document.addEventListener('keydown', esc);
+    return () => document.removeEventListener('keydown', esc);
+  }, [selecao, escolhendoDestino, sairDaSelecao]);
   const respostaAtual = useRef<MensagemUI | null>(null);
   respostaAtual.current = respondendo;
   const [selecionada, setSelecionada] = useState<string | null>(null);
@@ -602,12 +626,11 @@ export function Conversa({
   }, [respondendo]);
 
   async function encaminhar(conversas: string[], pessoas: string[]): Promise<boolean> {
-    const alvo = encaminhando;
-    if (!alvo) return true;
-    const res = await fetch(`/api/chat/mensagens/${alvo.id}/encaminhar`, {
+    if (!selecao || selecao.length === 0) return true;
+    const res = await fetch('/api/chat/encaminhar', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ conversas, pessoas }),
+      body: JSON.stringify({ mensagens: selecao, conversas, pessoas }),
     }).catch(() => null);
     const dados = await res?.json().catch(() => null);
     if (!res?.ok || !dados?.enviadas) {
@@ -616,19 +639,44 @@ export function Conversa({
     }
     const enviadas = dados.enviadas as { conversaId: string; mensagem: MensagemUI }[];
     const conhecidas = new Set((chat.conversas ?? []).map((c) => c.id));
-    for (const e of enviadas) {
-      if (e.conversaId === conversa.id) juntar([e.mensagem]);
-      chat.registrarEnviada(e.mensagem);
-    }
+    const aqui = enviadas.filter((e) => e.conversaId === conversa.id).map((e) => e.mensagem);
+    if (aqui.length > 0) juntar(aqui);
+    for (const e of enviadas) chat.registrarEnviada(e.mensagem);
     // Conversa direta nova (com quem ainda não tinha conversa): aparece na lista.
     if (enviadas.some((e) => !conhecidas.has(e.conversaId))) void chat.recarregar();
-    const n = enviadas.length;
+    const destinos = new Set(enviadas.map((e) => e.conversaId)).size;
+    const qtas = selecao.length;
+    const problemas = dados.falharam + dados.mensagensQueFalharam;
     notificar(
-      `Mensagem encaminhada para ${n} ${n === 1 ? 'conversa' : 'conversas'}.`
-        + (dados.falharam > 0 ? ` ${dados.falharam} não ${dados.falharam === 1 ? 'pôde' : 'puderam'} receber.` : ''),
-      dados.falharam > 0 ? 'info' : 'ok',
+      `${qtas === 1 ? 'Mensagem encaminhada' : `${qtas} mensagens encaminhadas`} para ${destinos} ${destinos === 1 ? 'conversa' : 'conversas'}.`
+        + (dados.falharam > 0 ? ` ${dados.falharam} não ${dados.falharam === 1 ? 'pôde' : 'puderam'} receber.` : '')
+        + (dados.mensagensQueFalharam > 0 ? ' Algumas mensagens não foram.' : ''),
+      problemas > 0 ? 'info' : 'ok',
     );
+    sairDaSelecao();
     return true;
+  }
+
+  /** Apaga a conversa só para mim: some da lista e o histórico até agora não volta. */
+  async function apagarConversa() {
+    const ok = await confirmar({
+      titulo: 'Apagar esta conversa?',
+      mensagem: grupo
+        ? 'As mensagens somem só para você; os outros membros continuam vendo tudo e você segue no grupo.'
+        : `As mensagens somem só para você; ${titulo.split(' ')[0]} continua vendo tudo.`,
+      detalhes: ['Se chegar mensagem nova, a conversa volta para a lista — só com o que vier depois.'],
+      confirmar: 'Apagar conversa',
+      tom: 'perigo',
+    });
+    if (!ok) return;
+    const res = await fetch(`/api/chat/conversas/${conversa.id}/limpar`, { method: 'POST' }).catch(() => null);
+    if (!res?.ok) {
+      const dados = await res?.json().catch(() => null);
+      notificar(dados?.erro ?? 'Não foi possível apagar a conversa.', 'erro');
+      return;
+    }
+    chat.tirarConversa(conversa.id);
+    notificar('Conversa apagada.', 'ok');
   }
 
   /** Leva até a mensagem citada e a destaca por um instante. */
@@ -738,6 +786,15 @@ export function Conversa({
             <IconeEquipe size={15} /> <span>Detalhes</span>
           </button>
         )}
+        <span className="chat-mais-opcoes" onClick={(e) => e.stopPropagation()}>
+          <MenuAcoes
+            rotulo="Mais opções da conversa"
+            acoes={[
+              { rotulo: 'Selecionar mensagens', aoEscolher: () => { cancelarEdicao(); setRespondendo(null); setSelecao([]); } },
+              { rotulo: 'Apagar conversa', perigo: true, separar: true, aoEscolher: () => void apagarConversa() },
+            ]}
+          />
+        </span>
         {controles}
       </header>
 
@@ -782,7 +839,10 @@ export function Conversa({
                 aoReagir={(emoji) => void reagir(b.mensagem, emoji)}
                 aoAbrirImagem={() => setImagemAberta(b.mensagem.id)}
                 aoResponder={() => comecarResposta(b.mensagem)}
-                aoEncaminhar={() => { setSelecionada(null); setEncaminhando(b.mensagem); }}
+                aoEncaminhar={() => { setSelecionada(null); cancelarEdicao(); setRespondendo(null); setSelecao([b.mensagem.id]); }}
+                modoSelecao={selecao !== null}
+                marcada={selecao?.includes(b.mensagem.id) ?? false}
+                aoMarcar={() => marcarParaEncaminhar(b.mensagem.id)}
                 aoIrPara={irParaMensagem}
               />
             )}
@@ -803,7 +863,24 @@ export function Conversa({
         </button>
       )}
 
-      {bloqueada ? (
+      {selecao ? (
+        <div className="chat-selecao-barra">
+          <button className="btn-icone" onClick={sairDaSelecao} aria-label="Cancelar seleção" title="Cancelar (Esc)">
+            <IconeX size={17} />
+          </button>
+          <span className="chat-selecao-conta" aria-live="polite">
+            {selecao.length === 0 ? 'Toque nas mensagens para escolher'
+              : `${selecao.length} ${selecao.length === 1 ? 'selecionada' : 'selecionadas'}`}
+          </span>
+          <button
+            className="btn btn-primario btn-pequeno"
+            onClick={() => setEscolhendoDestino(true)}
+            disabled={selecao.length === 0}
+          >
+            <IconeEncaminhar size={15} /> Encaminhar
+          </button>
+        </div>
+      ) : bloqueada ? (
         <div className="chat-bloqueada">Esta pessoa não está mais ativa no Radar. Não dá para mandar novas mensagens.</div>
       ) : (
         <div className="chat-escrever">
@@ -947,8 +1024,12 @@ export function Conversa({
         </div>
       )}
 
-      {encaminhando && (
-        <ModalEncaminhar mensagem={encaminhando} aoFechar={() => setEncaminhando(null)} aoEncaminhar={encaminhar} />
+      {escolhendoDestino && selecao && selecao.length > 0 && (
+        <ModalEncaminhar
+          mensagens={(mensagens ?? []).filter((x) => selecao.includes(x.id))}
+          aoFechar={() => setEscolhendoDestino(false)}
+          aoEncaminhar={encaminhar}
+        />
       )}
 
       {imagemAberta && imagens.length > 0 && (
@@ -964,7 +1045,7 @@ export function Conversa({
 
 function Balao({
   m, minha, grupo, continua, selecionada, avatar, meuId, avatarDe, aoSelecionar, aoEditar, aoApagar, aoReagir,
-  aoCarregarImagem, aoAbrirImagem, aoResponder, aoEncaminhar, aoIrPara,
+  aoCarregarImagem, aoAbrirImagem, aoResponder, aoEncaminhar, aoIrPara, modoSelecao, marcada, aoMarcar,
 }: {
   m: MensagemUI;
   minha: boolean;
@@ -983,6 +1064,10 @@ function Balao({
   aoResponder: () => void;
   aoEncaminhar: () => void;
   aoIrPara: (id: string) => void;
+  /** Escolhendo mensagens para encaminhar: clicar marca/desmarca, sem as outras ações. */
+  modoSelecao: boolean;
+  marcada: boolean;
+  aoMarcar: () => void;
 }) {
   const podeReagir = m.tipo === 'TEXTO' && !m.apagada && !m.pendente;
   const comAcoes = minha && !m.apagada && !m.pendente;
@@ -991,7 +1076,19 @@ function Balao({
   const reacoes = m.apagada ? [] : (m.reacoes ?? []);
   const minhaAtual = minhaReacao(reacoes, meuId);
   return (
-    <div className={`chat-msg${minha ? ' minha' : ''}${continua ? ' continua' : ''}${selecionada ? ' selecionada' : ''}`} data-msg={m.id}>
+    <div
+      className={`chat-msg${minha ? ' minha' : ''}${continua ? ' continua' : ''}${selecionada && !modoSelecao ? ' selecionada' : ''}${modoSelecao ? ' em-selecao' : ''}${marcada ? ' marcada' : ''}${modoSelecao && !podeReagir ? ' nao-marcavel' : ''}`}
+      data-msg={m.id}
+      onClickCapture={modoSelecao ? (e) => {
+        // Na seleção, clicar em qualquer ponto da linha marca ou desmarca (e não abre imagem, link etc.).
+        e.preventDefault();
+        e.stopPropagation();
+        if (podeReagir) aoMarcar();
+      } : undefined}
+      role={modoSelecao && podeReagir ? 'checkbox' : undefined}
+      aria-checked={modoSelecao && podeReagir ? marcada : undefined}
+    >
+      {modoSelecao && <span className={`chat-marca${marcada ? ' marcada' : ''}`} aria-hidden="true" />}
       {grupo && !minha && (
         <span className="chat-msg-foto">
           {!continua && <Avatar nome={m.autorNome ?? '?'} avatar={avatar} tamanho="sm" />}
@@ -1035,7 +1132,7 @@ function Balao({
         {reacoes.length > 0 && (
           <ReacoesMensagem reacoes={reacoes} meuId={meuId} avatarDe={avatarDe} aoReagir={aoReagir} />
         )}
-        {podeReagir && (
+        {podeReagir && !modoSelecao && (
           <div className="chat-acoes">
             {REACOES.map((r) => (
               <button

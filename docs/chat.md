@@ -66,6 +66,19 @@ selo "Encaminhada" (`Mensagem.encaminhada`). Arquivo e áudio ganham a própria
 cópia no R2 (CopyObject), então apagar a original não afeta as encaminhadas.
 Só encaminha quem participa da conversa de origem.
 
+Várias de uma vez: "Encaminhar" numa mensagem liga o modo de seleção com ela
+marcada (ou ⋯ → "Selecionar mensagens"); clicar marca/desmarca as outras e a
+barra embaixo encaminha todas (até 30), na ordem original. Esc sai da seleção.
+Rota: `POST /api/chat/encaminhar { mensagens, conversas, pessoas }`.
+
+## Apagar conversa
+
+⋯ → "Apagar conversa" apaga só para quem pediu (`ParticipanteConversa.limpaAte`):
+o histórico até ali some para essa pessoa e a conversa sai da lista; os outros
+continuam vendo tudo. Mensagem nova traz a conversa de volta, só com o que veio
+depois. Grupo: o membro continua no grupo. Apagar o grupo para todos segue
+sendo do administrador, em "Detalhes".
+
 ## Imagens
 
 Clicar numa imagem abre o visualizador por cima do Radar (Ctrl/Cmd+clique ainda
@@ -97,6 +110,9 @@ não lidas e pulsa quando chega mensagem — e não marca nada como lido até se
 aberta. Cabem tantas quanto a largura da tela permite; as que sobram ficam
 guardadas e voltam quando abrir espaço (até 6). As janelas abertas ficam em
 `localStorage` (`radar:chat-janelas`) e voltam ao recarregar.
+
+Cada janela também maximiza (quase a tela toda, por cima da bandeja e das
+outras; uma de cada vez) e volta ao tamanho normal.
 
 Com a bandeja ampliada a conversa abre dentro dela, como antes; reduzir com uma
 conversa aberta a transforma em janela. No celular não há janelas: a conversa

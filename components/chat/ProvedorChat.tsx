@@ -43,6 +43,8 @@ type Contexto = {
   janelas: JanelaChat[];
   fecharJanela: (id: string) => void;
   minimizarJanela: (id: string, minimizada: boolean) => void;
+  /** Uma janela de cada vez pode ocupar quase a tela toda. */
+  maximizarJanela: (id: string, maximizada: boolean) => void;
   /** Quantas janelas cabem na tela agora (as demais ficam guardadas, sem aparecer). */
   setLimiteJanelas: (n: number) => void;
   limiteJanelas: number;
@@ -88,7 +90,7 @@ const CHAVE_AMPLA = 'radar:chat-ampla';
 /** Guardadas no máximo (as que não cabem na tela ficam escondidas até sobrar espaço). */
 const MAXIMO_JANELAS = 6;
 
-export type JanelaChat = { id: string; minimizada: boolean };
+export type JanelaChat = { id: string; minimizada: boolean; maximizada?: boolean };
 const CHAVE_SOM = 'radar:chat-som';
 
 export function ProvedorChat({
@@ -165,7 +167,7 @@ export function ProvedorChat({
       if (Array.isArray(salvas)) {
         setJanelasEstado(salvas
           .filter((j): j is JanelaChat => typeof j?.id === 'string')
-          .map((j) => ({ id: j.id, minimizada: Boolean(j.minimizada) }))
+          .map((j) => ({ id: j.id, minimizada: Boolean(j.minimizada), maximizada: Boolean(j.maximizada) && !j.minimizada }))
           .slice(0, MAXIMO_JANELAS));
       }
     } catch { /* sem armazenamento */ }
@@ -185,7 +187,13 @@ export function ProvedorChat({
     setJanelas((atual) => atual.filter((j) => j.id !== id));
   }, [setJanelas]);
   const minimizarJanela = useCallback((id: string, minimizada: boolean) => {
-    setJanelas((atual) => atual.map((j) => (j.id === id ? { ...j, minimizada } : j)));
+    // Minimizar uma janela maximizada também a devolve ao tamanho normal.
+    setJanelas((atual) => atual.map((j) => (j.id === id ? { ...j, minimizada, maximizada: minimizada ? false : j.maximizada } : j)));
+  }, [setJanelas]);
+  const maximizarJanela = useCallback((id: string, maximizada: boolean) => {
+    setJanelas((atual) => atual.map((j) => (j.id === id
+      ? { ...j, maximizada, minimizada: maximizada ? false : j.minimizada }
+      : { ...j, maximizada: false })));
   }, [setJanelas]);
   const abrirConversa = useCallback((id: string) => {
     if (modoJanelas) abrirJanela(id);
@@ -448,10 +456,10 @@ export function ProvedorChat({
     ativo, meuId, tempoReal, conversas, naoLidas, pessoas, avatarDe, aberta, setAberta, bandeja, setBandeja,
     som, setSom, recarregar, guardarConversa, tirarConversa, registrarEnviada, marcarLida, ouvir,
     statusDe, meuStatus, setMeuStatus,
-    abrirConversa, janelas, fecharJanela, minimizarJanela, setLimiteJanelas, limiteJanelas, computador, ampla, setAmpla,
+    abrirConversa, janelas, fecharJanela, minimizarJanela, maximizarJanela, setLimiteJanelas, limiteJanelas, computador, ampla, setAmpla,
   }), [ativo, meuId, conversas, naoLidas, pessoas, avatarDe, aberta, bandeja, setBandeja, som, setSom, recarregar, guardarConversa,
     tirarConversa, registrarEnviada, marcarLida, ouvir, statusDe, meuStatus, setMeuStatus,
-    abrirConversa, janelas, fecharJanela, minimizarJanela, limiteJanelas, computador, ampla, setAmpla]);
+    abrirConversa, janelas, fecharJanela, minimizarJanela, maximizarJanela, limiteJanelas, computador, ampla, setAmpla]);
 
   return <Ctx.Provider value={valor}>{children}</Ctx.Provider>;
 }

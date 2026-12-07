@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
-import { IconeBaixo, IconeCima, IconeX } from '@/components/icones';
+import { IconeAmpliar, IconeBaixo, IconeCima, IconeReduzir, IconeX } from '@/components/icones';
 import { useChat } from '@/components/chat/ProvedorChat';
 import { Conversa } from '@/components/chat/TelaChat';
 import { tituloDaConversa } from '@/lib/chat';
@@ -14,6 +14,7 @@ const MARGEM = 20;
 const LARGURA_BANDEJA = 390;
 const LARGURA_BANDEJA_AMPLA = 900;
 const LARGURA_BOTAO = 56;
+const LARGURA_MAXIMIZADA = 1040;
 
 /**
  * Cada conversa aberta numa janela própria, encaixada embaixo, à esquerda da
@@ -69,6 +70,14 @@ export function JanelasChat({ notificar, bandejaAberta }: { notificar: Notificar
             </button>
             <button
               className="btn-icone"
+              onClick={(e) => { e.stopPropagation(); chat.maximizarJanela(j.id, !j.maximizada); }}
+              aria-label={j.maximizada ? 'Voltar ao tamanho normal' : 'Maximizar a janela'}
+              title={j.maximizada ? 'Tamanho normal' : 'Maximizar'}
+            >
+              {j.maximizada ? <IconeReduzir size={15} /> : <IconeAmpliar size={15} />}
+            </button>
+            <button
+              className="btn-icone"
               onClick={(e) => { e.stopPropagation(); chat.fecharJanela(j.id); }}
               aria-label="Fechar a janela"
               title="Fechar"
@@ -80,8 +89,11 @@ export function JanelasChat({ notificar, bandejaAberta }: { notificar: Notificar
         return (
           <div
             key={j.id}
-            className={`chat-janela${j.minimizada ? ' minimizada' : ''}${j.minimizada && conversa.naoLidas > 0 ? ' com-novas' : ''}`}
-            style={{ right: inicio + i * (LARGURA_JANELA + ESPACO), width: LARGURA_JANELA }}
+            className={`chat-janela${j.minimizada ? ' minimizada' : ''}${j.maximizada ? ' maximizada' : ''}${j.minimizada && conversa.naoLidas > 0 ? ' com-novas' : ''}`}
+            style={j.maximizada
+              // Maximizada: quase a tela toda, por cima da bandeja e das outras janelas.
+              ? { right: MARGEM, width: Math.min(LARGURA_MAXIMIZADA, window.innerWidth - 2 * MARGEM) }
+              : { right: inicio + i * (LARGURA_JANELA + ESPACO), width: LARGURA_JANELA }}
             role="dialog"
             aria-label={`Conversa: ${tituloDaConversa(conversa, chat.meuId)}`}
             onClick={(e) => {

@@ -19,7 +19,10 @@ export async function GET(req: Request, { params }: Ctx) {
   const { id } = await params;
   const check = await sessaoDoChat();
   if (!('ok' in check)) return negado(check);
-  if (!(await participacao(id, check.sessao.sub))) return negado(CONVERSA_NAO_ENCONTRADA);
+  const eu = await participacao(id, check.sessao.sub);
+  if (!eu) return negado(CONVERSA_NAO_ENCONTRADA);
+  // Apagada para mim: o que veio até ali não volta.
+  const depoisDaLimpeza = eu.limpaAte ? { criadaEm: { gt: eu.limpaAte } } : {};
 
   const url = new URL(req.url);
   const antes = dataValida(url.searchParams.get('antes'));
@@ -27,7 +30,11 @@ export async function GET(req: Request, { params }: Ctx) {
 
   if (depois) {
     const novas = await prisma.mensagem.findMany({
-      where: { conversaId: id, OR: [{ criadaEm: { gt: depois } }, { editadaEm: { gt: depois } }, { apagadaEm: { gt: depois } }] },
+      where: {
+        conversaId: id,
+        OR: [{ criadaEm: { gt: depois } }, { editadaEm: { gt: depois } }, { apagadaEm: { gt: depois } }],
+        AND: [depoisDaLimpeza],
+      },
       orderBy: { criadaEm: 'asc' },
       take: 200,
       select: SELECAO_MENSAGEM,
@@ -36,7 +43,7 @@ export async function GET(req: Request, { params }: Ctx) {
   }
 
   const pagina = await prisma.mensagem.findMany({
-    where: { conversaId: id, ...(antes ? { criadaEm: { lt: antes } } : {}) },
+    where: { conversaId: id, AND: [antes ? { criadaEm: { lt: antes } } : {}, depoisDaLimpeza] },
     orderBy: { criadaEm: 'desc' },
     take: MENSAGENS_POR_PAGINA + 1,
     select: SELECAO_MENSAGEM,

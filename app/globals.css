@@ -4466,3 +4466,38 @@ a.chat-arq-nome:hover { text-decoration: underline !important; }
 }
 @media (max-width: 900px) { .chat-janela { display: none; } }
 @media (prefers-reduced-motion: reduce) { .chat-janela, .chat-janela.com-novas { animation: none; transition: none; } }
+
+/* Janela maximizada: quase a tela toda, por cima da bandeja e das outras. */
+.chat-janela.maximizada {
+  z-index: 49; height: calc(100dvh - 40px);
+  transition: height .3s cubic-bezier(.22, 1, .36, 1), width .3s cubic-bezier(.22, 1, .36, 1), right .3s cubic-bezier(.22, 1, .36, 1);
+  box-shadow: 0 30px 80px rgba(15, 23, 42, .3), 0 2px 8px rgba(15, 23, 42, .1);
+}
+.chat-janela.maximizada .chat-balao-coluna { max-width: min(620px, 72%); }
+.chat-janela.maximizada .chat-campo { max-height: 260px; }
+.chat-janela.maximizada .chat-mensagens { padding: 16px 22px 10px; }
+.chat-janela.maximizada .chat-escrever { padding: 8px 16px 10px; }
+.chat-mais-opcoes { display: inline-flex; flex-shrink: 0; }
+.chat-mais-opcoes .btn-icone { width: 32px; height: 32px; }
+
+/* ── Seleção para encaminhar várias mensagens ─────────────────────────── */
+.chat-msg.em-selecao { position: relative; padding-left: 34px; cursor: pointer; border-radius: 10px; transition: background .12s; }
+.chat-msg.em-selecao:hover { background: rgba(37, 99, 235, .04); }
+.chat-msg.em-selecao.marcada { background: rgba(37, 99, 235, .09); }
+.chat-msg.em-selecao.nao-marcavel { cursor: default; opacity: .5; }
+.chat-msg.em-selecao .chat-balao { cursor: pointer; }
+.chat-marca {
+  position: absolute; left: 6px; top: 50%; width: 20px; height: 20px; margin-top: -10px; border-radius: 50%;
+  border: 2px solid var(--borda-forte); background: var(--superficie); transition: background .12s, border-color .12s;
+}
+.chat-marca.marcada { border-color: var(--marca); background: var(--marca); }
+.chat-marca.marcada::after {
+  content: ''; position: absolute; left: 5px; top: 1.5px; width: 5px; height: 10px;
+  border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg);
+}
+.chat-msg.em-selecao.nao-marcavel .chat-marca { visibility: hidden; }
+.chat-selecao-barra {
+  display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-top: 1px solid var(--borda);
+  background: var(--superficie); animation: chat-respondendo-surgir .18s cubic-bezier(.22, 1, .36, 1);
+}
+.chat-selecao-conta { flex: 1; font-size: 13.5px; font-weight: 600; color: var(--tinta); }

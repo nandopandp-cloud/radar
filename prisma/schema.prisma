@@ -584,6 +584,9 @@ model ParticipanteConversa {
   administrador Boolean  @default(false)
   /// Tudo que chegou até aqui já foi visto — o resto conta como não lido.
   lidaAte       DateTime @default(now())
+  /// "Apagar conversa" (só para esta pessoa): o que veio até aqui some para ela,
+  /// e a conversa sai da lista até chegar mensagem nova.
+  limpaAte      DateTime?
   entrouEm      DateTime @default(now())
 
   @@unique([conversaId, usuarioId])

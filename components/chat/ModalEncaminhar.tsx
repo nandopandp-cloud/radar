@@ -18,9 +18,9 @@ type Destino =
  * (diretas e grupos) e, depois, quem ainda não tem conversa com ela.
  */
 export function ModalEncaminhar({
-  mensagem, aoFechar, aoEncaminhar,
+  mensagens, aoFechar, aoEncaminhar,
 }: {
-  mensagem: MensagemUI;
+  mensagens: MensagemUI[];
   aoFechar: () => void;
   /** Devolve false para manter o modal aberto (deu erro). */
   aoEncaminhar: (conversas: string[], pessoas: string[]) => Promise<boolean>;
@@ -79,7 +79,9 @@ export function ModalEncaminhar({
     if (ok) aoFechar();
   }
 
-  const previa = citacaoDe(mensagem);
+  const previa = mensagens.length === 1
+    ? citacaoDe(mensagens[0]).trecho || 'Mensagem'
+    : `${mensagens.length} mensagens`;
   const item = (d: Destino) => {
     const marcado = marcados.has(chaveDe(d));
     const foto = d.tipo === 'conversa' && d.grupo
@@ -109,7 +111,7 @@ export function ModalEncaminhar({
       <div className="drive-modal chat-modal" role="dialog" aria-modal="true" aria-label="Encaminhar mensagem">
         <div className="drive-topo">
           <div>
-            <div className="modal-titulo">Encaminhar mensagem</div>
+            <div className="modal-titulo">{mensagens.length > 1 ? `Encaminhar ${mensagens.length} mensagens` : 'Encaminhar mensagem'}</div>
             <div className="modal-sub">Escolha até {MAXIMO_DESTINOS_ENCAMINHAR} conversas ou pessoas.</div>
           </div>
           <button className="btn-icone" onClick={aoFechar} aria-label="Fechar">
@@ -119,7 +121,7 @@ export function ModalEncaminhar({
 
         <div className="chat-encaminhar-previa">
           <IconeEncaminhar size={15} />
-          <span>{previa.trecho || 'Mensagem'}</span>
+          <span>{previa}</span>
         </div>
 
         <div className="drive-barra">

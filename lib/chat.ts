@@ -152,6 +152,8 @@ export const EVENTO_STATUS = 'status';
 
 /** Para quantas conversas dá para encaminhar uma mensagem de uma vez. */
 export const MAXIMO_DESTINOS_ENCAMINHAR = 10;
+/** Quantas mensagens dá para encaminhar de uma vez (seleção múltipla). */
+export const MAXIMO_MENSAGENS_ENCAMINHAR = 30;
 
 /** Eventos que o servidor manda pelo canal de tempo real de cada pessoa. */
 export const EVENTO_MENSAGEM = 'mensagem';
