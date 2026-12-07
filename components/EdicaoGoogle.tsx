@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { LogoDrive } from '@/components/LogoDrive';
-import { IconeAbrirFora } from '@/components/icones';
+import { IconeAbrirFora, IconeX } from '@/components/icones';
 import type { DocumentoUI } from '@/lib/documentos';
 import {
   formatoGoogle, TAMANHO_MAXIMO_GOOGLE, urlDoEditorGoogle, type EdicaoGoogleUI,
@@ -15,6 +15,9 @@ import type { Notificar } from '@/lib/tipos';
 
 /** De quanto em quanto tempo o Radar confere se a cópia mudou no Google. */
 const INTERVALO_MS = 60_000;
+
+/** Guarda, por aba, quais edições estavam abertas quando a pessoa fechou a caixa. */
+const CHAVE_FECHADA = 'radar:edicao-google-fechada';
 
 /** Evento que a tela de documentos escuta para recarregar a lista. */
 export const EVENTO_DOCUMENTOS_MUDARAM = 'radar:documentos-mudaram';
@@ -61,6 +64,15 @@ export function ProvedorEdicaoGoogle({
   const [preparando, setPreparando] = useState<string | null>(null);
   /** Edição pronta cuja aba do Google não pôde ser aberta sozinha (bloqueio de pop-up). */
   const [pronta, setPronta] = useState<{ nome: string; url: string } | null>(null);
+  /**
+   * A caixa fechada vale para o conjunto de edições daquele momento: a
+   * sincronização segue por trás, e a caixa volta sozinha se outra edição
+   * começar. Para concluir depois, o arquivo tem "Concluir edição" no painel.
+   */
+  const [fechadaPara, setFechadaPara] = useState<string | null>(null);
+  useEffect(() => {
+    try { setFechadaPara(sessionStorage.getItem(CHAVE_FECHADA)); } catch { /* sem armazenamento */ }
+  }, []);
   const ocupado = useRef(false);
   const avisar = useRef(notificar);
   avisar.current = notificar;
@@ -233,10 +245,19 @@ export function ProvedorEdicaoGoogle({
     .sort()
     .at(-1);
 
+  const assinatura = edicoes.map((e) => e.id).sort().join(',');
+  const fechada = !preparando && !pronta && fechadaPara === assinatura;
+
+  function fecharCaixa() {
+    setPronta(null);
+    setFechadaPara(assinatura);
+    try { sessionStorage.setItem(CHAVE_FECHADA, assinatura); } catch { /* vale só até recarregar */ }
+  }
+
   return (
     <Ctx.Provider value={{ ativo: habilitado, edicoes, editar, concluir }}>
       {children}
-      {habilitado && (edicoes.length > 0 || preparando || pronta) && (
+      {habilitado && (edicoes.length > 0 || preparando || pronta) && !fechada && (
         <div className="eg-barra" role="status">
           <div className="eg-topo">
             <LogoDrive size={16} />
@@ -245,6 +266,16 @@ export function ProvedorEdicaoGoogle({
                 ? `Abrindo "${preparando}" no Google…`
                 : `Editando no Google: ${edicoes.length} ${edicoes.length === 1 ? 'arquivo' : 'arquivos'}`}
             </strong>
+            {!preparando && (
+              <button
+                className="btn-icone eg-fechar"
+                onClick={fecharCaixa}
+                aria-label="Fechar"
+                title="Fechar (a edição continua; para concluir, use o painel do arquivo em Documentos)"
+              >
+                <IconeX size={16} />
+              </button>
+            )}
           </div>
           {pronta && (
             <div className="eg-linha eg-pronta">
