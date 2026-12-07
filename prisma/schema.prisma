@@ -524,9 +524,8 @@ model Compartilhamento {
 /// Docs/Planilhas/Apresentações por uma pessoa. A cópia fica no Drive dela
 /// (googleId); o navegador do Radar traz as alterações de volta sozinho.
 ///
-/// `versao` é o modificadoEm do documento no Radar na última sincronização:
-/// se o documento mudar por outro caminho, a versão do Google não passa por
-/// cima — entra como cópia ao lado.
+/// `versao` é o modificadoEm do documento no Radar na última sincronização.
+/// A versão do Google sempre sobrescreve o documento (a última salva vale).
 model EdicaoGoogle {
   id          String    @id @default(cuid())
   documentoId String

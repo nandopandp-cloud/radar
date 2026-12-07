@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { formatoGoogle } from '@/lib/edicao-google';
-import { nomeDeCopia } from '@/lib/documentos';
 import {
   acessoADocumentos, apagarSeSemUso, confirmarDocumentos, negado, podeEditarDentro,
 } from '@/lib/documentos-servidor';
@@ -15,10 +14,9 @@ type Ctx = { params: Promise<{ id: string }> };
  * Traz para o Radar a versão editada no Google: { chave, googleModificadoEm }.
  * O navegador exportou do Google e já subiu os bytes ao R2 em `chave`.
  *
- * Se o documento não mudou no Radar desde a última sincronização, ele passa a
- * apontar para o conteúdo novo. Se mudou (outra pessoa editou ou enviou uma
- * versão), nada é sobrescrito: a versão do Google entra como cópia ao lado,
- * "Nome (editado no Google).ext", e a edição continua salvando nessa cópia.
+ * O documento sempre passa a apontar para o conteúdo novo, mesmo que outra
+ * pessoa tenha alterado o arquivo nesse meio-tempo: a última versão salva
+ * vale, sem gerar cópia (decisão do cliente).
  */
 export async function POST(req: Request, { params }: Ctx) {
   const { id } = await params;
@@ -53,30 +51,6 @@ export async function POST(req: Request, { params }: Ctx) {
   const novo = confirmados.valor[0];
   const googleModificadoEm = typeof corpo?.googleModificadoEm === 'string' ? new Date(corpo.googleModificadoEm) : null;
   const agora = new Date();
-
-  // Mudou por outro caminho desde a última sincronização: vira cópia ao lado.
-  if (doc.modificadoEm.getTime() !== edicao.versao.getTime()) {
-    const irmaos = new Set(
-      (await prisma.documento.findMany({ where: { pastaId: doc.pastaId }, select: { nome: true } }))
-        .map((d) => d.nome.toLowerCase()),
-    );
-    const base = doc.nome.replace(/(\.[^.]+)?$/, ' (editado no Google)$1');
-    let nome = base;
-    for (let n = 2; irmaos.has(nome.toLowerCase()); n++) nome = nomeDeCopia(base, true, n);
-    const copia = await prisma.documento.create({
-      data: {
-        pastaId: doc.pastaId, nome, tipo: formato.exportar, tamanho: novo.tamanho, chave: novo.chave,
-        origem: doc.origem, autorId: usuarioId, autorNome: check.sessao.nome, modificadoEm: agora,
-      },
-      select: { id: true },
-    });
-    await prisma.edicaoGoogle.update({
-      where: { id: edicao.id },
-      data: { documentoId: copia.id, versao: agora, googleModificadoEm, sincronizadoEm: agora },
-    });
-    await registrarAtividade(usuarioId);
-    return NextResponse.json({ conflito: true, nome, documentoId: copia.id });
-  }
 
   await prisma.$transaction([
     prisma.documento.update({

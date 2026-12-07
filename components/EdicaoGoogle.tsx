@@ -95,13 +95,6 @@ export function ProvedorEdicaoGoogle({
     });
     const dados = await sinc.json().catch(() => null);
     if (!sinc.ok) throw new Error(dados?.erro ?? 'não foi registrado');
-    if (dados.conflito) {
-      avisar.current(
-        `"${e.nome}" foi alterado no Radar por outro caminho enquanto você editava no Google. `
-        + `Sua versão foi salva como "${dados.nome}", ao lado do original.`,
-        'info',
-      );
-    }
     window.dispatchEvent(new Event(EVENTO_DOCUMENTOS_MUDARAM));
   }, []);
 
