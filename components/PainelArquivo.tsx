@@ -3,6 +3,9 @@
 import { useEffect, useState } from 'react';
 import { ArquivoIcone } from '@/components/ArquivoIcone';
 import { Avatar } from '@/components/Avatar';
+import { useEdicaoGoogle } from '@/components/EdicaoGoogle';
+import { LogoDrive } from '@/components/LogoDrive';
+import { formatoGoogle, urlDoEditorGoogle } from '@/lib/edicao-google';
 import {
   IconeAbrirFora, IconeBaixar, IconeCopiar, IconeEquipe, IconeLapis, IconeLixeira, IconeMais,
   IconeMover, IconePasta, IconeX,
@@ -77,6 +80,12 @@ export function PainelArquivo({
 }) {
   // Sem nenhuma permissão, o painel é só de leitura.
   const edicao = acoes && (permite.alterar || permite.criarDentro || permite.gerir) ? acoes : null;
+  const google = useEdicaoGoogle();
+  const formato = selecao.tipo === 'documento' ? formatoGoogle(selecao.documento.nome) : null;
+  const noGoogle = selecao.tipo === 'documento'
+    ? google.edicoes.find((e) => e.documentoId === selecao.documento.id) ?? null
+    : null;
+  const podeGoogle = google.ativo && formato !== null && permite.alterar;
   const ehPasta = selecao.tipo === 'pasta';
   const nome = ehPasta ? selecao.pasta.nome : selecao.documento.nome;
   const tipo = ehPasta ? 'pasta' : tipoVisual(selecao.documento.nome, selecao.documento.tipo);
@@ -239,6 +248,34 @@ export function PainelArquivo({
           </>
         ) : (
           <>
+            {podeGoogle && formato && (noGoogle ? (
+              <>
+                <a
+                  className="btn btn-primario btn-bloco"
+                  href={urlDoEditorGoogle(selecao.documento.nome, noGoogle.googleId)}
+                  target="_blank"
+                  rel="noopener"
+                >
+                  <LogoDrive size={16} /> Abrir no {formato.rotulo}
+                </a>
+                <button
+                  className="btn btn-secundario btn-bloco"
+                  onClick={() => void google.concluir(selecao.documento.id)}
+                >
+                  Concluir edição
+                </button>
+                <p className="arq-painel-nota">
+                  Em edição no Google. O Radar salva as alterações aqui sozinho, a cada minuto.
+                </p>
+              </>
+            ) : (
+              <button
+                className="btn btn-primario btn-bloco"
+                onClick={() => void google.editar(selecao.documento)}
+              >
+                <LogoDrive size={16} /> Editar no {formato.rotulo}
+              </button>
+            ))}
             {aoAbrirNoEditor && (
               <button
                 className="btn btn-primario btn-bloco"
@@ -248,7 +285,7 @@ export function PainelArquivo({
               </button>
             )}
             <a
-              className={`btn ${aoAbrirNoEditor ? 'btn-secundario' : 'btn-primario'} btn-bloco`}
+              className={`btn ${aoAbrirNoEditor || podeGoogle ? 'btn-secundario' : 'btn-primario'} btn-bloco`}
               href={`/api/documentos/${selecao.documento.id}`}
               target="_blank"
               rel="noopener"

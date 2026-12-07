@@ -5,6 +5,7 @@ import { ArquivoIcone } from '@/components/ArquivoIcone';
 import { ModalCompartilhar } from '@/components/ModalCompartilhar';
 import { ModalMover } from '@/components/ModalMover';
 import { ModalEditorTexto } from '@/components/ModalEditorTexto';
+import { EVENTO_DOCUMENTOS_MUDARAM, useEdicaoGoogle } from '@/components/EdicaoGoogle';
 import { ehTextoEditavel, TAMANHO_MAXIMO_TEXTO } from '@/lib/texto';
 import { PopoverAparencia } from '@/components/PopoverAparencia';
 import { PainelArquivo, type AcoesDeEdicao, type Selecao } from '@/components/PainelArquivo';
@@ -134,6 +135,13 @@ export function TelaArquivos({ notificar, sessaoId }: { notificar: Notificar; se
 
   useEffect(() => { void carregarPastas(); }, [carregarPastas]);
   useEffect(() => { void carregarDocumentos(); }, [carregarDocumentos]);
+
+  /* Uma edição no Google foi trazida para o Radar: atualiza tamanho e data na lista. */
+  useEffect(() => {
+    const recarregar = () => { void carregarDocumentos(); };
+    window.addEventListener(EVENTO_DOCUMENTOS_MUDARAM, recarregar);
+    return () => window.removeEventListener(EVENTO_DOCUMENTOS_MUDARAM, recarregar);
+  }, [carregarDocumentos]);
 
   /*
    * A lista "Compartilhados comigo" aparece na aba própria e, para quem só
@@ -1382,6 +1390,13 @@ function IconeDePasta({ pasta }: { pasta: PastaUI }) {
 
 /* ══ Lista ═══════════════════════════════════════════════════════════════ */
 
+/** Selo "No Google" nos arquivos que a própria pessoa está editando lá. */
+function SeloNoGoogle({ documentoId }: { documentoId: string }) {
+  const { edicoes } = useEdicaoGoogle();
+  if (!edicoes.some((e) => e.documentoId === documentoId)) return null;
+  return <span className="arq-selo-google" title="Em edição no Google — salva aqui sozinho">No Google</span>;
+}
+
 function SeloCompartilhado({ quantos }: { quantos: number }) {
   if (quantos <= 0) return null;
   return (
@@ -1478,6 +1493,7 @@ function Tabela({
                 <span className="arq-nome-celula">
                   <ArquivoIcone tipo={tipoVisual(d.nome, d.tipo)} size={17} />
                   <span className="arq-nome">{d.nome}</span>
+                  <SeloNoGoogle documentoId={d.id} />
                   <SeloCompartilhado quantos={d.compartilhadoCom} />
                 </span>
               </td>

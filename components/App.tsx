@@ -15,6 +15,7 @@ import { ModalNovaDemanda } from '@/components/ModalNovaDemanda';
 import { ModalDia } from '@/components/ModalDia';
 import { GavetaOfensiva, ModalOfensiva } from '@/components/OfensivaRadar';
 import { ProvedorDialogo } from '@/components/Dialogo';
+import { ProvedorEdicaoGoogle } from '@/components/EdicaoGoogle';
 import { metaAtual, type Ofensiva } from '@/lib/ofensiva';
 import { paraDiaISO } from '@/lib/datas';
 import { situacaoDe } from '@/lib/dominio';
@@ -212,6 +213,7 @@ export function App({ sessao }: { sessao: SessaoUI }) {
 
   return (
     <ProvedorDialogo>
+    <ProvedorEdicaoGoogle ativo={Boolean(sessao.documentos)} notificar={notificar}>
     <Casca
       sessao={sessao}
       aba={aba}
@@ -372,6 +374,7 @@ export function App({ sessao }: { sessao: SessaoUI }) {
         ))}
       </div>
     </Casca>
+    </ProvedorEdicaoGoogle>
     </ProvedorDialogo>
   );
 }

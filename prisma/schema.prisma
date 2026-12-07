@@ -48,6 +48,7 @@ model Usuario {
   linksRecebidos    LinkAcesso[] @relation("AlvoDoLink")
   documentos        Documento[]
   compartilhamentos Compartilhamento[]
+  edicoesGoogle     EdicaoGoogle[]
 
   @@index([ativo])
 }
@@ -481,6 +482,7 @@ model Documento {
   criadoEm     DateTime @default(now())
 
   compartilhamentos Compartilhamento[]
+  edicoesGoogle     EdicaoGoogle[]
 
   @@index([pastaId, nome])
   @@index([criadoEm])
@@ -516,4 +518,29 @@ model Compartilhamento {
   @@unique([usuarioId, documentoId])
   @@index([pastaId])
   @@index([documentoId])
+}
+
+/// Um documento do Radar (Word, Excel, PowerPoint) sendo editado no Google
+/// Docs/Planilhas/Apresentações por uma pessoa. A cópia fica no Drive dela
+/// (googleId); o navegador do Radar traz as alterações de volta sozinho.
+///
+/// `versao` é o modificadoEm do documento no Radar na última sincronização:
+/// se o documento mudar por outro caminho, a versão do Google não passa por
+/// cima — entra como cópia ao lado.
+model EdicaoGoogle {
+  id          String    @id @default(cuid())
+  documentoId String
+  documento   Documento @relation(fields: [documentoId], references: [id], onDelete: Cascade)
+  usuarioId   String
+  usuario     Usuario   @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+
+  googleId    String
+  versao      DateTime
+  /// Data de modificação do arquivo no Google na última vez que foi trazido.
+  googleModificadoEm DateTime?
+  iniciadoEm  DateTime  @default(now())
+  sincronizadoEm DateTime?
+
+  @@unique([documentoId, usuarioId])
+  @@index([usuarioId])
 }

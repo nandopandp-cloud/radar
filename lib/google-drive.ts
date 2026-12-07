@@ -21,8 +21,12 @@ const API_KEY = process.env.NEXT_PUBLIC_GOOGLE_API_KEY ?? '';
 /** Número do projeto no Google Cloud; opcional, ajuda o Picker a liberar os arquivos escolhidos. */
 const APP_ID = process.env.NEXT_PUBLIC_GOOGLE_APP_ID ?? '';
 
-/** Leitura de tudo a que a pessoa tem acesso — o necessário para descer em pastas e abrir links. */
-const ESCOPO = 'https://www.googleapis.com/auth/drive.readonly';
+/**
+ * Leitura de tudo a que a pessoa tem acesso (para descer em pastas e abrir
+ * links) e escrita só nos arquivos que o próprio Radar cria no Drive dela —
+ * as cópias temporárias de "Editar no Google".
+ */
+const ESCOPO = 'https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file';
 const API = 'https://www.googleapis.com/drive/v3';
 
 /** Login e download: basta para links arrastados do Drive e atalhos .gdoc. */
@@ -97,6 +101,19 @@ function carregarScript(src: string): Promise<void> {
 }
 
 let token: { valor: string; expira: number } | null = null;
+
+/**
+ * Carrega o script de login do Google antes de qualquer clique. A janela de
+ * login só não é bloqueada se abrir logo no clique — sem esperar download.
+ */
+export function prepararGoogle(): void {
+  if (googleConfigurado) void carregarScript('https://accounts.google.com/gsi/client').catch(() => {});
+}
+
+/** O token ainda válido, sem abrir janela nenhuma — para o sincronizador em segundo plano. */
+export function tokenAtual(): string | null {
+  return token && token.expira > Date.now() + 60_000 ? token.valor : null;
+}
 
 /**
  * Token de acesso ao Drive da pessoa. Na primeira vez abre a janela de login
@@ -366,4 +383,68 @@ export async function idDoAtalho(arquivo: File): Promise<string | null> {
   } catch {
     return null; // o app de computador às vezes nem deixa ler o atalho
   }
+}
+
+/* ── Edição no Google (cópias temporárias) ─────────────────────────────── */
+
+/**
+ * Cria no Drive da pessoa uma cópia convertida para o formato do Google
+ * (Docs, Planilhas, Apresentações). Devolve o id e a data de modificação.
+ */
+export async function criarNoGoogle(
+  acesso: string,
+  arquivo: Blob,
+  nome: string,
+  googleMime: string,
+): Promise<{ id: string; modificadoEm: string }> {
+  const fronteira = `radar${Math.random().toString(36).slice(2)}`;
+  const metadados = JSON.stringify({ name: nome.replace(/\.[^.]+$/, ''), mimeType: googleMime });
+  const corpo = new Blob([
+    `--${fronteira}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metadados}\r\n`,
+    `--${fronteira}\r\nContent-Type: ${arquivo.type || 'application/octet-stream'}\r\n\r\n`,
+    arquivo,
+    `\r\n--${fronteira}--`,
+  ]);
+  const res = await fetch(
+    'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,modifiedTime',
+    {
+      method: 'POST',
+      headers: { authorization: `Bearer ${acesso}`, 'content-type': `multipart/related; boundary=${fronteira}` },
+      body: corpo,
+    },
+  );
+  if (res.status === 401) token = null;
+  if (!res.ok) throw new Error(`O Google não aceitou o arquivo (resposta ${res.status}).`);
+  const dados: { id: string; modifiedTime: string } = await res.json();
+  return { id: dados.id, modificadoEm: dados.modifiedTime };
+}
+
+/** Data de modificação da cópia no Google; null se ela foi apagada lá. */
+export async function modificadoNoGoogle(acesso: string, id: string): Promise<string | null> {
+  const res = await api(acesso, `/files/${encodeURIComponent(id)}?fields=modifiedTime,trashed`);
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`O Google respondeu ${res.status}.`);
+  const dados: { modifiedTime: string; trashed?: boolean } = await res.json();
+  return dados.trashed ? null : dados.modifiedTime;
+}
+
+/** A cópia convertida de volta para o formato original (.docx, .xlsx…). */
+export async function exportarDoGoogle(acesso: string, id: string, mime: string): Promise<Blob> {
+  const res = await api(acesso, `/files/${encodeURIComponent(id)}/export?mimeType=${encodeURIComponent(mime)}`);
+  if (!res.ok) {
+    throw new Error(res.status === 403
+      ? 'o arquivo ficou grande demais para o Google converter (limite de 10 MB)'
+      : `o Google respondeu ${res.status}`);
+  }
+  return res.blob();
+}
+
+/** Apaga a cópia temporária do Drive da pessoa (já apagada conta como sucesso). */
+export async function apagarNoGoogle(acesso: string, id: string): Promise<void> {
+  const res = await fetch(`${API}/files/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    headers: { authorization: `Bearer ${acesso}` },
+  });
+  if (res.status === 401) token = null;
+  if (!res.ok && res.status !== 404) throw new Error(`O Google respondeu ${res.status} ao apagar a cópia.`);
 }
