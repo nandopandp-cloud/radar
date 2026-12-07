@@ -6,6 +6,8 @@ Postgres (tabelas Conversa, ParticipanteConversa, Mensagem); a entrega na hora
 
 ## Quem vê
 
+Liberado para toda a equipe em 08/12/2026 (Pusher configurado, `CHAT_PARA_TODOS=1`).
+
 - Enquanto `CHAT_PARA_TODOS` não for `1` na Vercel, só contas com
   `recursosExperimentais` (a de demonstração) veem a aba.
 - Quem entrou na conta de outra pessoa por link de acesso não abre as
