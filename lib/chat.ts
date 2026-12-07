@@ -63,6 +63,16 @@ export function trocarReacao(
   return [...sem, { emoji, pessoas: [eu] }];
 }
 
+/** A mensagem citada numa resposta: só o necessário para o trecho no balão. */
+export type CitacaoUI = {
+  id: string;
+  autorId: string | null;
+  autorNome: string | null;
+  /** Trecho do texto (ou a descrição do arquivo); vazio se a original foi apagada. */
+  trecho: string;
+  apagada: boolean;
+};
+
 export type MensagemUI = {
   id: string;
   conversaId: string;
@@ -76,6 +86,8 @@ export type MensagemUI = {
   apagada: boolean;
   /** Nulo em mensagem só de texto (e depois de apagada). */
   arquivo: ArquivoChat | null;
+  /** A mensagem que esta responde, quando for resposta. */
+  resposta?: CitacaoUI | null;
   /** Vazia em mensagem sem reação (e depois de apagada). */
   reacoes?: ReacaoUI[];
   /** Só no navegador: enviada, ainda sem confirmação do servidor. */
@@ -196,4 +208,17 @@ export function descricaoDoArquivo(a: ArquivoChat): string {
   if (ehAudioGravado(a)) return `Áudio (${duracaoTexto(a.duracao!)})`;
   if (ehImagem(a)) return 'Imagem';
   return `Arquivo: ${a.nome}`;
+}
+
+/** A citação de uma mensagem que está na tela — para mostrar a resposta antes de o servidor confirmar. */
+export function citacaoDe(m: MensagemUI): CitacaoUI {
+  const texto = m.texto.replace(/\s+/g, ' ').trim();
+  const trecho = texto || (m.arquivo ? descricaoDoArquivo(m.arquivo) : '');
+  return {
+    id: m.id,
+    autorId: m.autorId,
+    autorNome: m.autorNome,
+    trecho: trecho.length > 160 ? `${trecho.slice(0, 159)}…` : trecho,
+    apagada: m.apagada,
+  };
 }

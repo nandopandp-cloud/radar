@@ -8,7 +8,7 @@ import { limparNome, limparTipo, TAMANHO_MAXIMO, TAMANHO_MAXIMO_TEXTO } from '@/
 import { apagarDoBucket, listarNoBucket, tamanhoNoBucket } from '@/lib/r2';
 import {
   canalDoUsuario, DURACAO_MAXIMA_AUDIO, EVENTO_CONVERSA, EVENTO_MENSAGEM,
-  type ConversaUI, type MensagemUI, type ReacaoUI,
+  type CitacaoUI, type ConversaUI, descricaoDoArquivo, type MensagemUI, type ReacaoUI,
 } from '@/lib/chat';
 
 /* ── Quem usa o chat ───────────────────────────────────────────────────── */
@@ -77,6 +77,12 @@ export const SELECAO_MENSAGEM = {
   arquivoTamanho: true,
   audioDuracao: true,
   autor: { select: { nome: true } },
+  respostaA: {
+    select: {
+      id: true, autorId: true, texto: true, apagadaEm: true, arquivoNome: true, arquivoTipo: true,
+      arquivoTamanho: true, audioDuracao: true, autor: { select: { nome: true } },
+    },
+  },
   reacoes: {
     orderBy: { criadaEm: 'asc' },
     select: { emoji: true, usuarioId: true, usuario: { select: { nome: true } } },
@@ -105,7 +111,24 @@ export function mensagemUI(m: MensagemBanco): MensagemUI {
       }
       : null,
     reacoes: m.apagadaEm ? [] : agruparReacoes(m.reacoes),
+    resposta: m.respostaA && !m.apagadaEm ? citacao(m.respostaA) : null,
   };
+}
+
+/** O tamanho do trecho citado: o balão mostra duas linhas, o resto não precisa ir. */
+const TAMANHO_TRECHO = 160;
+
+function citacao(r: NonNullable<MensagemBanco['respostaA']>): CitacaoUI {
+  const apagada = Boolean(r.apagadaEm);
+  let trecho = '';
+  if (!apagada) {
+    const texto = r.texto.replace(/\s+/g, ' ').trim();
+    trecho = texto || (r.arquivoNome
+      ? descricaoDoArquivo({ nome: r.arquivoNome, tipo: r.arquivoTipo ?? '', tamanho: r.arquivoTamanho ?? 0, duracao: r.audioDuracao })
+      : '');
+    if (trecho.length > TAMANHO_TRECHO) trecho = `${trecho.slice(0, TAMANHO_TRECHO - 1)}…`;
+  }
+  return { id: r.id, autorId: r.autorId, autorNome: r.autor?.nome ?? null, trecho, apagada };
 }
 
 /** Junta as reações por emoji, na ordem da primeira vez que cada uma apareceu. */

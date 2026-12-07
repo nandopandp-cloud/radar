@@ -84,11 +84,25 @@ export async function POST(req: Request, { params }: Ctx) {
     arquivo = r.valor;
   }
 
+  // Resposta: só a uma mensagem de verdade desta mesma conversa.
+  let respostaAId: string | null = null;
+  if (typeof corpo?.respostaAId === 'string' && corpo.respostaAId) {
+    const original = await prisma.mensagem.findUnique({
+      where: { id: corpo.respostaAId },
+      select: { conversaId: true, tipo: true },
+    });
+    if (!original || original.conversaId !== id || original.tipo !== 'TEXTO') {
+      return NextResponse.json({ erro: 'A mensagem respondida não está nesta conversa.' }, { status: 400 });
+    }
+    respostaAId = corpo.respostaAId;
+  }
+
   const m = await prisma.mensagem.create({
     data: {
       conversaId: id,
       autorId: check.sessao.sub,
       texto,
+      respostaAId,
       ...(arquivo ? {
         arquivoChave: arquivo.chave,
         arquivoNome: arquivo.nome,

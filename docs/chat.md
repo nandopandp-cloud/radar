@@ -49,6 +49,14 @@ Liberado para toda a equipe em 08/12/2026 (Pusher configurado, `CHAT_PARA_TODOS=
 - Apagar a mensagem ou o grupo tira o arquivo do R2 na hora; o cron diário
   apaga o que sobrar sem mensagem (envio abandonado, conversa apagada).
 
+## Responder
+
+"Responder" fica na barra da mensagem (passar o mouse ou tocar). Aparece
+"Respondendo a…" em cima do campo (Esc ou o X cancelam) e a mensagem enviada
+mostra o trecho citado; clicar nele rola até a original e a destaca. Vale para
+texto, arquivo e áudio. A resposta guarda `Mensagem.respostaAId` (só da mesma
+conversa); se a original for apagada, a citação vira "Mensagem apagada".
+
 ## Imagens
 
 Clicar numa imagem abre o visualizador por cima do Radar (Ctrl/Cmd+clique ainda

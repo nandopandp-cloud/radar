@@ -612,6 +612,10 @@ model Mensagem {
   /// Segundos do áudio gravado no chat; nulo nos demais arquivos.
   audioDuracao   Int?
   reacoes        ReacaoMensagem[]
+  /// Resposta a outra mensagem da mesma conversa (o balão mostra o trecho citado).
+  respostaAId    String?
+  respostaA      Mensagem?  @relation("RespostaMensagem", fields: [respostaAId], references: [id], onDelete: SetNull)
+  respostas      Mensagem[] @relation("RespostaMensagem")
 
   @@index([conversaId, criadaEm])
   @@index([arquivoChave])

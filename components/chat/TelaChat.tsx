@@ -4,7 +4,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { Avatar } from '@/components/Avatar';
 import { useDialogo } from '@/components/Dialogo';
 import {
-  IconeBalao, IconeBusca, IconeClipe, IconeEquipe, IconeMandar, IconeEsquerda, IconeLapis, IconeLixeira,
+  IconeBalao, IconeBusca, IconeClipe, IconeEquipe, IconeMandar, IconeResponder, IconeEsquerda, IconeLapis, IconeLixeira,
   IconeEmoji, IconeMais, IconeMicrofone, IconeUsuarioMais, IconeX,
 } from '@/components/icones';
 import { ReacoesMensagem } from '@/components/chat/ReacoesMensagem';
@@ -19,7 +19,7 @@ import { ModalPessoas } from '@/components/chat/ModalPessoas';
 import { useChat, type AvisoChat } from '@/components/chat/ProvedorChat';
 import {
   duracaoTexto, ehAudioGravado, ehImagem, MAXIMO_ARQUIVOS_POR_ENVIO, minhaReacao, nomeDoStatus, outraPessoa, previaDaMensagem,
-  REACOES, TAMANHO_MAXIMO_MENSAGEM, tituloDaConversa, trocarReacao, type ConversaUI, type MensagemUI,
+  citacaoDe, REACOES, TAMANHO_MAXIMO_MENSAGEM, tituloDaConversa, trocarReacao, type ConversaUI, type MensagemUI,
   type ReacaoUI,
 } from '@/lib/chat';
 import { formatarTamanho, TAMANHO_MAXIMO, TAMANHO_MAXIMO_TEXTO } from '@/lib/anexos';
@@ -204,6 +204,10 @@ function Conversa({
   const [carregandoAntigas, setCarregandoAntigas] = useState(false);
   const [texto, setTexto] = useState('');
   const [editando, setEditando] = useState<MensagemUI | null>(null);
+  /** A mensagem que está sendo respondida (aparece citada em cima do campo). */
+  const [respondendo, setRespondendo] = useState<MensagemUI | null>(null);
+  const respostaAtual = useRef<MensagemUI | null>(null);
+  respostaAtual.current = respondendo;
   const [selecionada, setSelecionada] = useState<string | null>(null);
   const [detalhes, setDetalhes] = useState(false);
   const [novasAbaixo, setNovasAbaixo] = useState(false);
@@ -352,13 +356,15 @@ function Conversa({
       return;
     }
     if (editando) { await salvarEdicao(limpo); return; }
+    const resposta = respondendo;
+    setRespondendo(null);
     if (anexos.length > 0) {
       const lista = anexos.map(({ arquivo }) => ({
         arquivo, nome: arquivo.name || 'arquivo', tipo: arquivo.type || 'application/octet-stream', duracao: null,
       }));
       setAnexos([]);
       setTexto('');
-      await enviarArquivos(lista, limpo);
+      await enviarArquivos(lista, limpo, resposta);
       return;
     }
 
@@ -373,6 +379,7 @@ function Conversa({
       editadaEm: null,
       apagada: false,
       arquivo: null,
+      resposta: resposta ? citacaoDe(resposta) : null,
       pendente: true,
     };
     setTexto('');
@@ -382,12 +389,13 @@ function Conversa({
     const res = await fetch(`/api/chat/conversas/${conversa.id}/mensagens`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ texto: limpo }),
+      body: JSON.stringify({ texto: limpo, respostaAId: resposta?.id ?? null }),
     }).catch(() => null);
     const dados = await res?.json().catch(() => null);
     if (!res?.ok || !dados) {
       setMensagens((m) => (m ?? []).filter((x) => x.id !== temporaria.id));
       setTexto((t) => t || limpo);
+      if (resposta) setRespondendo((r) => r ?? resposta);
       notificar(dados?.erro ?? 'A mensagem não foi enviada. Confira a conexão e tente de novo.', 'erro');
       return;
     }
@@ -402,7 +410,7 @@ function Conversa({
    * Cada arquivo vira uma mensagem: aparece na hora com o progresso, sobe
    * direto ao R2 e só então é registrado. A legenda vai no primeiro.
    */
-  async function enviarArquivos(lista: ArquivoParaEnviar[], legenda: string) {
+  async function enviarArquivos(lista: ArquivoParaEnviar[], legenda: string, resposta: MensagemUI | null = null) {
     const grande = lista.find((a) => a.arquivo.size > TAMANHO_MAXIMO);
     if (grande) { notificar(`"${grande.nome}" passa de ${TAMANHO_MAXIMO_TEXTO}. Envie um arquivo menor.`, 'erro'); return; }
     const vazio = lista.find((a) => a.arquivo.size === 0);
@@ -415,6 +423,7 @@ function Conversa({
       autorId: meuId,
       autorNome: null,
       texto: i === 0 ? legenda : '',
+      resposta: i === 0 && resposta ? citacaoDe(resposta) : null,
       tipo: 'TEXTO',
       criadaEm: new Date(agora + i).toISOString(),
       editadaEm: null,
@@ -451,6 +460,7 @@ function Conversa({
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({
             texto: t.texto,
+            respostaAId: i === 0 ? resposta?.id ?? null : null,
             arquivo: { chave: links[i].chave, nome: a.nome, tipo: a.tipo, duracao: a.duracao },
           }),
         }).catch(() => null);
@@ -488,7 +498,11 @@ function Conversa({
   }
 
   const avisarErro = useCallback((msg: string) => notificar(msg, 'erro'), [notificar]);
-  const gravador = useGravador((a) => { void enviarArquivos([a], ''); }, avisarErro);
+  const gravador = useGravador((a) => {
+    const resposta = respostaAtual.current;
+    setRespondendo(null);
+    void enviarArquivos([a], '', resposta);
+  }, avisarErro);
 
   /** Põe o emoji onde está o cursor (ou no fim) e devolve o foco ao campo. */
   function inserirEmoji(emoji: string) {
@@ -550,7 +564,33 @@ function Conversa({
     setMensagens((l) => (l ?? []).map((x) => (x.id === dados.id ? dados : x)));
   }
 
+  function comecarResposta(m: MensagemUI) {
+    if (editando) cancelarEdicao();
+    setRespondendo(m);
+    setSelecionada(null);
+  }
+
+  /* Escolheu responder: o cursor já vai para o campo. */
+  useEffect(() => {
+    if (respondendo) campo.current?.focus();
+  }, [respondendo]);
+
+  /** Leva até a mensagem citada e a destaca por um instante. */
+  function irParaMensagem(id: string) {
+    const el = rolagem.current?.querySelector<HTMLElement>(`[data-msg="${CSS.escape(id)}"]`);
+    if (!el) {
+      notificar('A mensagem original é mais antiga: role a conversa para cima para carregá-la.', 'info');
+      return;
+    }
+    el.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' });
+    el.classList.remove('destacada');
+    void el.offsetWidth;
+    el.classList.add('destacada');
+    setTimeout(() => el.classList.remove('destacada'), 1800);
+  }
+
   function comecarEdicao(m: MensagemUI) {
+    setRespondendo(null);
     setEditando(m);
     setTexto(m.texto);
     setSelecionada(null);
@@ -685,6 +725,8 @@ function Conversa({
                 avatarDe={chat.avatarDe}
                 aoReagir={(emoji) => void reagir(b.mensagem, emoji)}
                 aoAbrirImagem={() => setImagemAberta(b.mensagem.id)}
+                aoResponder={() => comecarResposta(b.mensagem)}
+                aoIrPara={irParaMensagem}
               />
             )}
           </Fragment>
@@ -713,6 +755,20 @@ function Conversa({
               <IconeLapis size={14} />
               <span>Editando mensagem</span>
               <button className="btn-icone" onClick={cancelarEdicao} aria-label="Cancelar edição">
+                <IconeX size={15} />
+              </button>
+            </div>
+          )}
+          {respondendo && !editando && (
+            <div className="chat-respondendo">
+              <IconeResponder size={16} />
+              <div className="chat-respondendo-texto">
+                <span className="chat-respondendo-quem">
+                  Respondendo a {respondendo.autorId === meuId ? 'você mesmo' : respondendo.autorNome ?? 'Ex-membro'}
+                </span>
+                <span className="chat-respondendo-trecho">{citacaoDe(respondendo).trecho}</span>
+              </div>
+              <button className="btn-icone" onClick={() => setRespondendo(null)} aria-label="Cancelar resposta" title="Cancelar (Esc)">
                 <IconeX size={15} />
               </button>
             </div>
@@ -771,6 +827,7 @@ function Conversa({
                     void enviar();
                   }
                   if (e.key === 'Escape' && editando) { e.preventDefault(); cancelarEdicao(); }
+                  else if (e.key === 'Escape' && respondendo) { e.preventDefault(); setRespondendo(null); }
                 }}
               />
               <div className="chat-caixa-barra">
@@ -846,7 +903,7 @@ function Conversa({
 
 function Balao({
   m, minha, grupo, continua, selecionada, avatar, meuId, avatarDe, aoSelecionar, aoEditar, aoApagar, aoReagir,
-  aoCarregarImagem, aoAbrirImagem,
+  aoCarregarImagem, aoAbrirImagem, aoResponder, aoIrPara,
 }: {
   m: MensagemUI;
   minha: boolean;
@@ -862,6 +919,8 @@ function Balao({
   aoReagir: (emoji: string) => void;
   aoCarregarImagem: (el: HTMLElement) => void;
   aoAbrirImagem: () => void;
+  aoResponder: () => void;
+  aoIrPara: (id: string) => void;
 }) {
   const podeReagir = m.tipo === 'TEXTO' && !m.apagada && !m.pendente;
   const comAcoes = minha && !m.apagada && !m.pendente;
@@ -870,7 +929,7 @@ function Balao({
   const reacoes = m.apagada ? [] : (m.reacoes ?? []);
   const minhaAtual = minhaReacao(reacoes, meuId);
   return (
-    <div className={`chat-msg${minha ? ' minha' : ''}${continua ? ' continua' : ''}${selecionada ? ' selecionada' : ''}`}>
+    <div className={`chat-msg${minha ? ' minha' : ''}${continua ? ' continua' : ''}${selecionada ? ' selecionada' : ''}`} data-msg={m.id}>
       {grupo && !minha && (
         <span className="chat-msg-foto">
           {!continua && <Avatar nome={m.autorNome ?? '?'} avatar={avatar} tamanho="sm" />}
@@ -882,6 +941,19 @@ function Balao({
           onClick={(e) => { if (podeReagir) { e.stopPropagation(); aoSelecionar(); } }}
         >
           {grupo && !minha && !continua && <div className="chat-autor">{m.autorNome ?? 'Ex-membro'}</div>}
+          {m.resposta && !m.apagada && (
+            <button
+              type="button"
+              className="chat-citacao"
+              onClick={(e) => { e.stopPropagation(); aoIrPara(m.resposta!.id); }}
+              title="Ir para a mensagem original"
+            >
+              <span className="chat-citacao-quem">
+                {m.resposta.autorId === meuId ? 'Você' : m.resposta.autorNome ?? 'Ex-membro'}
+              </span>
+              <span className="chat-citacao-trecho">{m.resposta.apagada ? 'Mensagem apagada' : m.resposta.trecho}</span>
+            </button>
+          )}
           {m.apagada ? (
             <div className="chat-texto">Mensagem apagada</div>
           ) : (
@@ -912,9 +984,17 @@ function Balao({
                 {r.emoji}
               </button>
             ))}
+            <span className="chat-acoes-divisa" aria-hidden />
+            <button
+              className="btn-icone"
+              onClick={(e) => { e.stopPropagation(); e.currentTarget.blur(); aoResponder(); }}
+              aria-label="Responder"
+              title="Responder"
+            >
+              <IconeResponder size={16} />
+            </button>
             {comAcoes && (
               <>
-                <span className="chat-acoes-divisa" aria-hidden />
                 {!audio && (
                   <button className="btn-icone" onClick={(e) => { e.stopPropagation(); aoEditar(); }} aria-label={m.arquivo ? 'Editar legenda' : 'Editar mensagem'} title={m.arquivo ? 'Editar legenda' : 'Editar'}>
                     <IconeLapis size={15} />

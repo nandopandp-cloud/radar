@@ -494,6 +494,14 @@ export const IconeEnviar = ({ size = 19, className }: P) => (
   </svg>
 );
 
+/** Seta curva para trás — responder a uma mensagem. */
+export const IconeResponder = ({ size = 19, className }: P) => (
+  <svg {...base(size)} className={className}>
+    <path d="M9.5 6.5 4 12l5.5 5.5" />
+    <path d="M4.5 12H14a6 6 0 0 1 6 6v.5" />
+  </svg>
+);
+
 /** Aviãozinho de papel, preenchido — o botão de mandar mensagem no chat. */
 export const IconeMandar = ({ size = 19, className }: P) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden>
