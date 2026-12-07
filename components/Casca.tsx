@@ -3,27 +3,29 @@
 import { useEffect, useState } from 'react';
 import { LogoRadar, MarcaRadar } from '@/components/Logo';
 import {
-  IconeCalendario, IconeDuploEsquerda, IconeEquipe, IconeGrafico, IconeLampada,
+  IconeBalao, IconeCalendario, IconeDuploEsquerda, IconeEquipe, IconeGrafico, IconeLampada,
   IconeLista, IconeMais, IconeMenu, IconePasta, IconeSair, IconeSino, IconeUsuario,
 } from '@/components/icones';
 import { Avatar } from '@/components/Avatar';
 import { RodapeCreditos } from '@/components/RodapeCreditos';
+import { useChat } from '@/components/chat/ProvedorChat';
 import type { SessaoUI } from '@/lib/tipos';
 
 export type Aba =
-  | 'painel' | 'calendario' | 'demandas' | 'arquivos' | 'alertas' | 'equipe' | 'perfil';
+  | 'painel' | 'calendario' | 'demandas' | 'arquivos' | 'chat' | 'alertas' | 'equipe' | 'perfil';
 
 /** Preferência de barra recolhida, para reabrir o app do mesmo jeito. */
 const CHAVE_RECOLHIDA = 'radar_barra_recolhida';
 
 const ITENS: {
   id: Aba; rotulo: string; Icone: typeof IconeCalendario;
-  soAdmin?: boolean; soDocumentos?: boolean;
+  soAdmin?: boolean; soDocumentos?: boolean; soChat?: boolean;
 }[] = [
   { id: 'painel', rotulo: 'Dashboard', Icone: IconeGrafico, soAdmin: true },
   { id: 'calendario', rotulo: 'Calendário', Icone: IconeCalendario },
   { id: 'demandas', rotulo: 'Minhas demandas', Icone: IconeLista },
   { id: 'arquivos', rotulo: 'Documentos', Icone: IconePasta, soDocumentos: true },
+  { id: 'chat', rotulo: 'Conversas', Icone: IconeBalao, soChat: true },
   { id: 'alertas', rotulo: 'Alertas', Icone: IconeSino, soAdmin: true },
   { id: 'equipe', rotulo: 'Equipe', Icone: IconeEquipe, soAdmin: true },
 ];
@@ -73,7 +75,10 @@ export function Casca({
   const itens = ITENS.filter((i) => (
     (!i.soAdmin || sessao.perfil === 'ADMIN')
     && (!i.soDocumentos || Boolean(sessao.documentos))
+    && (!i.soChat || Boolean(sessao.chat))
   ));
+  const chat = useChat();
+  const naoLidas = chat?.ativo ? chat.naoLidas : 0;
   const cargo = sessao.perfil === 'ADMIN' ? 'Administrador' : 'Analista da MSA';
 
   const personificando = sessao.personificadoPor ?? null;
@@ -169,6 +174,9 @@ export function Casca({
                 {id === 'alertas' && atrasadas > 0 && (
                   <span className="nav-badge">{atrasadas}</span>
                 )}
+                {id === 'chat' && naoLidas > 0 && (
+                  <span className="nav-badge nav-badge-chat">{naoLidas > 99 ? '99+' : naoLidas}</span>
+                )}
               </button>
             );
           })}
@@ -219,12 +227,24 @@ export function Casca({
           <button
             className="topo-celular-botao"
             onClick={() => setMenuAberto(true)}
-            aria-label="Abrir menu"
+            aria-label={naoLidas > 0 ? `Abrir menu (${naoLidas} mensagens não lidas)` : 'Abrir menu'}
           >
             <IconeMenu size={21} />
+            {naoLidas > 0 && sessao.perfil === 'ADMIN' && <span className="topo-celular-ponto chat-ponto" />}
           </button>
           <MarcaRadar size={34} />
           <div className="topo-celular-acoes">
+            {/* Admin já tem o sino aqui; para não espremer a marca, o aviso dele vai no menu. */}
+            {sessao.chat && sessao.perfil !== 'ADMIN' && (
+              <button
+                className="topo-celular-botao"
+                onClick={() => aoTrocarAba('chat')}
+                aria-label={naoLidas > 0 ? `Conversas: ${naoLidas} não lidas` : 'Conversas'}
+              >
+                <IconeBalao size={20} />
+                {naoLidas > 0 && <span className="topo-celular-ponto" />}
+              </button>
+            )}
             {sessao.perfil === 'ADMIN' && (
               <button
                 className="topo-celular-botao"

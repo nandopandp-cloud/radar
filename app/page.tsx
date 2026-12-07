@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation';
 import { App } from '@/components/App';
 import { sessaoAtual } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
+import { chatLiberadoPara } from '@/lib/chat-servidor';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,6 +18,7 @@ export default async function Pagina() {
     where: { id: sessao.sub },
     select: {
       avatar: true,
+      ativo: true,
       recursosExperimentais: true,
       gestorDocumentos: true,
       _count: { select: { compartilhamentos: true } },
@@ -37,6 +39,8 @@ export default async function Pagina() {
         recursosExperimentais: usuario?.recursosExperimentais ?? false,
         documentos,
         personificadoPor: sessao.personificadoPor ?? null,
+        // As conversas são particulares: ficam fechadas para quem entrou por link de acesso.
+        chat: Boolean(usuario?.ativo && !sessao.personificadoPor && chatLiberadoPara(usuario)),
       }}
     />
   );

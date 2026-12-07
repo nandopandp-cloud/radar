@@ -65,6 +65,8 @@ export type SessaoUI = {
    * compartilharam com ela ("compartilhado") ou nada (nulo, sem aba).
    */
   documentos?: 'completo' | 'compartilhado' | null;
+  /** Vê a aba Conversas (chat da equipe). */
+  chat?: boolean;
 };
 
 

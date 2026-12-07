@@ -49,6 +49,8 @@ model Usuario {
   documentos        Documento[]
   compartilhamentos Compartilhamento[]
   edicoesGoogle     EdicaoGoogle[]
+  conversas         ParticipanteConversa[]
+  mensagensChat     Mensagem[]
 
   @@index([ativo])
 }
@@ -543,4 +545,61 @@ model EdicaoGoogle {
 
   @@unique([documentoId, usuarioId])
   @@index([usuarioId])
+}
+
+/// Conversa do chat da equipe: direta (duas pessoas) ou grupo de trabalho.
+/// Só quem está em ParticipanteConversa enxerga a conversa — nem admin do
+/// Radar lê conversa alheia.
+model Conversa {
+  id          String   @id @default(cuid())
+  tipo        String   // DIRETA | GRUPO
+  /// Nome do grupo. Conversa direta não tem nome: mostra o da outra pessoa.
+  nome        String?
+  /// Só conversa direta: os dois ids em ordem ("a:b"), para existir uma por dupla.
+  chaveDireta String?  @unique
+  criadaPorId String?
+  criadaEm    DateTime @default(now())
+  /// Hora da última mensagem — ordena a lista de conversas.
+  ultimaEm    DateTime @default(now())
+
+  participantes ParticipanteConversa[]
+  mensagens     Mensagem[]
+
+  @@index([ultimaEm])
+}
+
+/// Quem está numa conversa. Sair ou ser removido apaga a linha: a pessoa
+/// deixa de ver a conversa, inclusive o histórico.
+model ParticipanteConversa {
+  id            String   @id @default(cuid())
+  conversaId    String
+  conversa      Conversa @relation(fields: [conversaId], references: [id], onDelete: Cascade)
+  usuarioId     String
+  usuario       Usuario  @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  /// Administrador do grupo: renomeia, adiciona, remove e promove membros.
+  administrador Boolean  @default(false)
+  /// Tudo que chegou até aqui já foi visto — o resto conta como não lido.
+  lidaAte       DateTime @default(now())
+  entrouEm      DateTime @default(now())
+
+  @@unique([conversaId, usuarioId])
+  @@index([usuarioId])
+}
+
+/// Mensagem do chat. Apagar não remove a linha: o texto some e fica o aviso
+/// "mensagem apagada", para a conversa não perder o fio.
+model Mensagem {
+  id         String    @id @default(cuid())
+  conversaId String
+  conversa   Conversa  @relation(fields: [conversaId], references: [id], onDelete: Cascade)
+  /// Nulo nas mensagens do sistema ("Fulano entrou no grupo").
+  autorId    String?
+  autor      Usuario?  @relation(fields: [autorId], references: [id], onDelete: SetNull)
+  texto      String
+  tipo       String    @default("TEXTO") // TEXTO | SISTEMA
+  criadaEm   DateTime  @default(now())
+  editadaEm  DateTime?
+  apagadaEm  DateTime?
+
+  @@index([conversaId, criadaEm])
 }
