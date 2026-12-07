@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { IconeAmpliar, IconeBalao, IconeBaixo, IconeReduzir } from '@/components/icones';
+import { IconeAmpliar, IconeBalao, IconeBaixo, IconeReduzir, IconeSino, IconeSinoMudo } from '@/components/icones';
 import { useChat } from '@/components/chat/ProvedorChat';
 import { TelaChat } from '@/components/chat/TelaChat';
 import type { Notificar } from '@/lib/tipos';
@@ -34,6 +34,13 @@ export function BandejaChat({ notificar }: { notificar: Notificar }) {
     return () => document.body.classList.remove('com-chat-flutuante');
   }, [ativo]);
 
+  /* Com a bandeja aberta, os avisos sobem para não cobrir a conversa. */
+  const aberta = Boolean(chat?.ativo && chat.bandeja);
+  useEffect(() => {
+    document.body.classList.toggle('com-chat-aberto', aberta);
+    return () => document.body.classList.remove('com-chat-aberto');
+  }, [aberta]);
+
   if (!chat?.ativo) return null;
   const { bandeja, naoLidas } = chat;
 
@@ -47,7 +54,7 @@ export function BandejaChat({ notificar }: { notificar: Notificar }) {
   if (!bandeja) {
     return (
       <button
-        className="chat-lancador"
+        className={`chat-lancador${naoLidas > 0 ? ' com-novas' : ''}`}
         onClick={() => chat.setBandeja(true)}
         aria-label={naoLidas > 0 ? `Conversas: ${naoLidas} não lidas` : 'Abrir conversas'}
         title="Conversas"
@@ -60,6 +67,15 @@ export function BandejaChat({ notificar }: { notificar: Notificar }) {
 
   const controles = (
     <span className="chat-controles">
+      <button
+        className="btn-icone"
+        onClick={() => chat.setSom(!chat.som)}
+        aria-label={chat.som ? 'Desligar o som de mensagem nova' : 'Ligar o som de mensagem nova'}
+        aria-pressed={chat.som}
+        title={chat.som ? 'Som ligado' : 'Som desligado'}
+      >
+        {chat.som ? <IconeSino size={17} /> : <IconeSinoMudo size={17} />}
+      </button>
       <button
         className="btn-icone chat-ampliar"
         onClick={alternarAmpla}

@@ -5,8 +5,9 @@ import { Avatar } from '@/components/Avatar';
 import { useDialogo } from '@/components/Dialogo';
 import {
   IconeBalao, IconeBusca, IconeClipe, IconeEnviar, IconeEquipe, IconeEsquerda, IconeLapis, IconeLixeira,
-  IconeMais, IconeMicrofone, IconeUsuarioMais, IconeX,
+  IconeEmoji, IconeMais, IconeMicrofone, IconeUsuarioMais, IconeX,
 } from '@/components/icones';
+import { SeletorEmoji } from '@/components/chat/SeletorEmoji';
 import {
   ArquivoNaMensagem, pedirLinks, subirAoR2, useGravador, type ArquivoParaEnviar,
 } from '@/components/chat/AnexosChat';
@@ -203,6 +204,8 @@ function Conversa({
   /** Arquivos escolhidos, esperando o Enviar (o texto digitado vai de legenda). */
   const [anexos, setAnexos] = useState<{ id: string; arquivo: File }[]>([]);
   const [arrastando, setArrastando] = useState(false);
+  const [emojis, setEmojis] = useState(false);
+  const fecharEmojis = useCallback(() => setEmojis(false), []);
   const seletor = useRef<HTMLInputElement>(null);
 
   const rolagem = useRef<HTMLDivElement>(null);
@@ -478,6 +481,22 @@ function Conversa({
   const avisarErro = useCallback((msg: string) => notificar(msg, 'erro'), [notificar]);
   const gravador = useGravador((a) => { void enviarArquivos([a], ''); }, avisarErro);
 
+  /** Põe o emoji onde está o cursor (ou no fim) e devolve o foco ao campo. */
+  function inserirEmoji(emoji: string) {
+    const el = campo.current;
+    const inicio = el?.selectionStart ?? texto.length;
+    const fim = el?.selectionEnd ?? texto.length;
+    const novo = texto.slice(0, inicio) + emoji + texto.slice(fim);
+    if (novo.length > TAMANHO_MAXIMO_MENSAGEM) return;
+    setTexto(novo);
+    requestAnimationFrame(() => {
+      if (!el) return;
+      el.focus();
+      const pos = inicio + emoji.length;
+      el.setSelectionRange(pos, pos);
+    });
+  }
+
   /* Imagem que termina de carregar perto do fim: continua mostrando o fim. */
   const aoCarregarImagem = useCallback((img: HTMLElement) => {
     const el = rolagem.current;
@@ -702,6 +721,16 @@ function Conversa({
                   </button>
                 </>
               )}
+              <button
+                className={`btn-icone chat-emoji-botao${emojis ? ' ativo' : ''}`}
+                onClick={() => setEmojis((v) => !v)}
+                aria-label="Emojis"
+                aria-expanded={emojis}
+                title="Emojis"
+              >
+                <IconeEmoji size={19} />
+              </button>
+              {emojis && <SeletorEmoji aoEscolher={inserirEmoji} aoFechar={fecharEmojis} />}
               <textarea
                 ref={campo}
                 className="entrada chat-campo"
@@ -797,7 +826,7 @@ function Balao({
         ) : (
           <>
             {m.arquivo && <ArquivoNaMensagem m={m} aoCarregarImagem={aoCarregarImagem} />}
-            {m.texto && <div className="chat-texto">{comLinks(m.texto)}</div>}
+            {m.texto && <div className={`chat-texto${soEmoji(m.texto) ? ' so-emoji' : ''}`}>{comLinks(m.texto)}</div>}
           </>
         )}
         <div className="chat-hora">
@@ -867,6 +896,15 @@ function horaCurta(iso: string): string {
   ontem.setDate(hoje.getDate() - 1);
   if (d.toDateString() === ontem.toDateString()) return 'Ontem';
   return d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
+}
+
+/** Até três emojis e nada mais: a mensagem aparece grande, como nos apps de conversa. */
+function soEmoji(texto: string): boolean {
+  const t = texto.replace(/\s/g, '');
+  if (!t || t.length > 24 || !/^[\p{Extended_Pictographic}\u200d\ufe0f\u{1F3FB}-\u{1F3FF}\u20e3]+$/u.test(t)) return false;
+  // Segmenter conta 👍🏽 ou 👨‍💻 como um só; sem ele (navegador antigo), o tamanho já basta.
+  if (typeof Intl.Segmenter !== 'function') return t.length <= 6;
+  return [...new Intl.Segmenter('pt-BR', { granularity: 'grapheme' }).segment(t)].length <= 3;
 }
 
 const LINK = /(https?:\/\/[^\s<]+[^\s<.,;:!?)\]'"])/g;

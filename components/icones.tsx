@@ -789,3 +789,19 @@ export const IconeReduzir = ({ size = 19, className }: P) => (
     <path d="M19.5 10h-5.5V4.5M14 10l6-6M4.5 14H10v5.5M10 14l-6 6" />
   </svg>
 );
+
+/** Sino riscado — som desligado. */
+export const IconeSinoMudo = ({ size = 19, className }: P) => (
+  <svg {...base(size)} className={className}>
+    <path d="M8.7 3.6A6 6 0 0 1 18 8.5c0 3 .5 4.9 1 6M17 16H4s2-1.5 2-7.5c0-.6.1-1.2.3-1.8" />
+    <path d="M10.3 20a2 2 0 0 0 3.4 0M3 3l18 18" />
+  </svg>
+);
+
+/** Carinha — escolher emoji. */
+export const IconeEmoji = ({ size = 19, className }: P) => (
+  <svg {...base(size)} className={className}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M8.5 14.5a4.5 4.5 0 0 0 7 0M9 9.5h.01M15 9.5h.01" />
+  </svg>
+);

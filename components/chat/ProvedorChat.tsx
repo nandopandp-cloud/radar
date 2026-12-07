@@ -6,6 +6,7 @@ import {
   type ConversaUI, type MensagemUI, type PessoaChat,
 } from '@/lib/chat';
 import type { Notificar } from '@/lib/tipos';
+import { liberarSomNaInteracao, primeiraAbaATocar, tocarSomDeMensagem } from '@/components/chat/somChat';
 
 const CHAVE_PUSHER = process.env.NEXT_PUBLIC_PUSHER_KEY ?? '';
 const CLUSTER_PUSHER = process.env.NEXT_PUBLIC_PUSHER_CLUSTER ?? '';
@@ -35,6 +36,9 @@ type Contexto = {
   /** A bandeja flutuante das conversas está aberta. */
   bandeja: boolean;
   setBandeja: (v: boolean | ((atual: boolean) => boolean)) => void;
+  /** Toca um som quando chega mensagem nova (preferência deste navegador). */
+  som: boolean;
+  setSom: (v: boolean) => void;
   recarregar: () => Promise<ConversaUI[] | null>;
   /** Põe (ou atualiza) uma conversa na lista sem esperar a próxima carga. */
   guardarConversa: (c: ConversaUI) => void;
@@ -53,6 +57,7 @@ export function useChat(): Contexto | null {
 }
 
 const CHAVE_BANDEJA = 'radar:chat-bandeja';
+const CHAVE_SOM = 'radar:chat-som';
 
 export function ProvedorChat({
   ativo,
@@ -78,6 +83,19 @@ export function ProvedorChat({
       return nova;
     });
   }, []);
+  const [som, setSomEstado] = useState(true);
+  useEffect(() => {
+    try { if (localStorage.getItem(CHAVE_SOM) === '0') setSomEstado(false); } catch { /* sem armazenamento */ }
+  }, []);
+  const setSom = useCallback((v: boolean) => {
+    setSomEstado(v);
+    try { localStorage.setItem(CHAVE_SOM, v ? '1' : '0'); } catch { /* sem armazenamento */ }
+    if (v) tocarSomDeMensagem();
+  }, []);
+  const somLigado = useRef(som);
+  somLigado.current = som;
+  useEffect(() => (ativo ? liberarSomNaInteracao() : undefined), [ativo]);
+
   /** A bandeja está à vista (decide se a mensagem nova vira aviso). */
   const telaAberta = bandeja;
   const [pessoas, setPessoas] = useState<PessoaChat[]>([]);
@@ -109,6 +127,7 @@ export function ProvedorChat({
     const previa = previaDaMensagem(m, meuId, c.tipo === 'GRUPO');
     const curta = previa.length > 90 ? `${previa.slice(0, 90)}…` : previa;
     avisar.current(c.tipo === 'GRUPO' ? `${titulo} · ${curta}` : `${titulo}: ${curta}`, 'info');
+    if (somLigado.current && primeiraAbaATocar(m.id)) tocarSomDeMensagem();
   }, [meuId, estaVendo]);
 
   const recarregar = useCallback(async () => {
@@ -124,6 +143,9 @@ export function ProvedorChat({
         if (velha && velha.ultimaEm !== c.ultimaEm) {
           emitir({ tipo: 'mensagem', conversaId: c.id });
           if (c.ultima && c.naoLidas > velha.naoLidas) avisarNova(c, c.ultima);
+        } else if (!velha && c.ultima && c.naoLidas > 0) {
+          // Conversa que acabou de aparecer: a primeira mensagem de alguém também avisa.
+          avisarNova(c, c.ultima);
         }
       }
     }
@@ -216,6 +238,7 @@ export function ProvedorChat({
       canal.bind(EVENTO_MENSAGEM, (d: { conversaId: string; mensagem?: MensagemUI }) => {
         const conhecida = estado.current.conversas?.find((c) => c.id === d.conversaId);
         if (!conhecida || !d.mensagem) {
+          // A recarga compara com a lista anterior e avisa (som incluso) se for mensagem nova.
           void recarregar();
         } else {
           const nova = !conhecida.ultima || d.mensagem.criadaEm > conhecida.ultima.criadaEm;
@@ -260,8 +283,8 @@ export function ProvedorChat({
 
   const valor = useMemo<Contexto>(() => ({
     ativo, meuId, tempoReal, conversas, naoLidas, pessoas, avatarDe, aberta, setAberta, bandeja, setBandeja,
-    recarregar, guardarConversa, tirarConversa, registrarEnviada, marcarLida, ouvir,
-  }), [ativo, meuId, conversas, naoLidas, pessoas, avatarDe, aberta, bandeja, setBandeja, recarregar, guardarConversa,
+    som, setSom, recarregar, guardarConversa, tirarConversa, registrarEnviada, marcarLida, ouvir,
+  }), [ativo, meuId, conversas, naoLidas, pessoas, avatarDe, aberta, bandeja, setBandeja, som, setSom, recarregar, guardarConversa,
     tirarConversa, registrarEnviada, marcarLida, ouvir]);
 
   return <Ctx.Provider value={valor}>{children}</Ctx.Provider>;
