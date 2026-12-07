@@ -494,6 +494,31 @@ export const IconeEnviar = ({ size = 19, className }: P) => (
   </svg>
 );
 
+/** Lista com marcadores — formatação do chat. */
+export const IconeListaPontos = ({ size = 19, className }: P) => (
+  <svg {...base(size)} className={className}>
+    <path d="M9 6.5h11M9 12h11M9 17.5h11" />
+    <circle cx="4.5" cy="6.5" r="1.1" fill="currentColor" stroke="none" />
+    <circle cx="4.5" cy="12" r="1.1" fill="currentColor" stroke="none" />
+    <circle cx="4.5" cy="17.5" r="1.1" fill="currentColor" stroke="none" />
+  </svg>
+);
+
+/** Lista numerada — formatação do chat. */
+export const IconeListaNumeros = ({ size = 19, className }: P) => (
+  <svg {...base(size)} className={className}>
+    <path d="M10 6.5h10M10 12h10M10 17.5h10" />
+    <path d="M4 5l1.4-.8v4.3M3.6 14.2c.3-.6.9-1 1.5-1 .8 0 1.4.5 1.4 1.2 0 .9-1.2 1.6-2.9 3.1h3" strokeWidth="1.4" />
+  </svg>
+);
+
+/** Aspas — citação na formatação do chat. */
+export const IconeAspas = ({ size = 19, className }: P) => (
+  <svg {...base(size)} className={className}>
+    <path d="M10 7H6a1 1 0 0 0-1 1v4h4v1.5c0 1.7-1 3-2.5 3.5M19 7h-4a1 1 0 0 0-1 1v4h4v1.5c0 1.7-1 3-2.5 3.5" />
+  </svg>
+);
+
 /** Seta curva para trás — responder a uma mensagem. */
 export const IconeResponder = ({ size = 19, className }: P) => (
   <svg {...base(size)} className={className}>

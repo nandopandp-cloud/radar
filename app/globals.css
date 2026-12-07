@@ -4501,3 +4501,67 @@ a.chat-arq-nome:hover { text-decoration: underline !important; }
   background: var(--superficie); animation: chat-respondendo-surgir .18s cubic-bezier(.22, 1, .36, 1);
 }
 .chat-selecao-conta { flex: 1; font-size: 13.5px; font-weight: 600; color: var(--tinta); }
+
+/* ── Formatação do texto ──────────────────────────────────────────────── */
+.chat-texto .fmt-paragrafo { display: block; }
+.chat-texto strong { font-weight: 700; }
+.chat-texto .fmt-codigo {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .88em;
+  padding: 1px 5px; border-radius: 5px; background: rgba(15, 23, 42, .07); border: 1px solid rgba(15, 23, 42, .08);
+}
+.chat-texto .fmt-bloco {
+  margin: 4px 0; padding: 8px 10px; border-radius: 8px; overflow-x: auto; white-space: pre;
+  background: rgba(15, 23, 42, .06); border: 1px solid rgba(15, 23, 42, .08);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; line-height: 1.5;
+}
+.chat-texto .fmt-lista { margin: 2px 0; padding-left: 20px; white-space: normal; }
+.chat-texto .fmt-lista li { margin: 1px 0; white-space: pre-wrap; }
+.chat-texto .fmt-citacao {
+  margin: 3px 0; padding: 2px 0 2px 10px; border-left: 3px solid rgba(15, 23, 42, .2); color: var(--tinta-media);
+}
+.chat-msg.minha .chat-texto .fmt-codigo, .chat-msg.minha .chat-texto .fmt-bloco { background: rgba(255, 255, 255, .16); border-color: rgba(255, 255, 255, .22); }
+.chat-msg.minha .chat-texto .fmt-citacao { border-left-color: rgba(255, 255, 255, .6); color: rgba(255, 255, 255, .9); }
+
+.chat-formatos {
+  display: flex; align-items: center; gap: 1px; flex-wrap: wrap; padding: 5px 6px 4px;
+  border-bottom: 1px solid var(--borda); animation: chat-respondendo-surgir .16s cubic-bezier(.22, 1, .36, 1);
+}
+.chat-formato {
+  min-width: 30px; height: 28px; padding: 0 6px; display: grid; place-items: center; border: none; border-radius: 7px;
+  background: none; color: var(--tinta-media); font-size: 14px; cursor: pointer;
+}
+.chat-formato:hover { background: var(--fundo); color: var(--tinta); }
+.chat-formato-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; font-weight: 700; }
+.chat-formatos-divisa { width: 1px; height: 18px; background: var(--borda); margin: 0 4px; }
+.chat-formatar-botao, .chat-gif-botao { width: 36px; height: 36px; flex-shrink: 0; }
+.chat-formatar-botao.ativo, .chat-gif-botao.ativo { color: var(--marca); background: var(--marca-clara); }
+.chat-formatar-rotulo { font-size: 14px; font-weight: 700; letter-spacing: -.02em; }
+.chat-gif-rotulo {
+  font-size: 10px; font-weight: 800; letter-spacing: .02em; padding: 2px 4px; border: 1.6px solid currentColor; border-radius: 4px;
+}
+
+/* ── GIFs ─────────────────────────────────────────────────────────────── */
+.chat-gif { position: relative; width: min(240px, 100%); border-radius: 10px; overflow: hidden; background: var(--fundo); }
+.chat-gif img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.chat-gif-selo {
+  position: absolute; left: 6px; bottom: 6px; padding: 1px 5px; border-radius: 4px;
+  background: rgba(0, 0, 0, .55); color: #fff; font-size: 9.5px; font-weight: 800; letter-spacing: .03em;
+}
+.chat-balao:has(> .chat-gif:first-child), .chat-balao.so-gif { padding: 4px 4px 4px; }
+.chat-gifs {
+  position: absolute; left: 10px; bottom: calc(100% + 6px); z-index: 6; display: flex; flex-direction: column;
+  width: min(360px, calc(100% - 20px)); height: min(420px, 60vh);
+  background: var(--superficie); border: 1px solid var(--borda); border-radius: 14px;
+  box-shadow: 0 16px 40px rgba(15, 23, 42, .18); animation: chat-quem-surgir .16s cubic-bezier(.22, 1, .36, 1);
+}
+.chat-gifs-busca { margin: 10px 10px 4px; }
+.chat-gifs-titulo { padding: 4px 12px; font-size: 11.5px; font-weight: 700; color: var(--tinta-tenue); text-transform: uppercase; letter-spacing: .03em; }
+.chat-gifs-grade { flex: 1; min-height: 0; overflow-y: auto; padding: 2px 10px 6px; columns: 2; column-gap: 6px; }
+.chat-gif-opcao {
+  display: block; width: 100%; margin: 0 0 6px; padding: 0; border: none; border-radius: 8px; overflow: hidden;
+  background: var(--fundo); cursor: pointer; break-inside: avoid; transition: transform .12s, box-shadow .12s;
+}
+.chat-gif-opcao:hover { transform: scale(1.02); box-shadow: 0 0 0 2px var(--marca); }
+.chat-gif-opcao img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.chat-gifs-aviso { column-span: all; padding: 24px 8px; text-align: center; font-size: 13px; color: var(--tinta-tenue); }
+.chat-gifs-rodape { padding: 6px 12px 8px; border-top: 1px solid var(--borda); font-size: 10.5px; font-weight: 700; color: var(--tinta-tenue); text-align: right; letter-spacing: .02em; }

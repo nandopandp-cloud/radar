@@ -79,6 +79,29 @@ continuam vendo tudo. Mensagem nova traz a conversa de volta, só com o que veio
 depois. Grupo: o membro continua no grupo. Apagar o grupo para todos segue
 sendo do administrador, em "Detalhes".
 
+## Formatação do texto
+
+Botão "Aa" mostra a barra (negrito, itálico, tachado, link, código, bloco de
+código, lista, lista numerada, citação); atalhos Ctrl/⌘+B, I, E, K e
+Ctrl/⌘+Shift+X. O texto guarda as marcas no estilo WhatsApp/Slack —
+`*negrito*`, `_itálico_`, `~tachado~`, `` `código` ``, ```` ``` ```` blocos,
+`[texto](https://…)`, `- item`, `1. item`, `> citação` — e a tela interpreta
+(`components/chat/TextoFormatado.tsx`), montando elementos React: HTML digitado
+nunca vira elemento. Marcas no meio de palavras (arquivo_final_v2) não
+formatam. Prévias, avisos e citações mostram o texto sem as marcas
+(`lib/formato.ts`).
+
+## GIFs
+
+Botão "GIF": busca no GIPHY (o Tenor, do Google, fechou a API em 30/06/2026),
+com "Em alta" quando vazio; clicar manda. A busca passa pelo servidor
+(`/api/chat/gifs`) com a chave em `GIPHY_API_KEY` (só na Vercel) e cada busca
+fica guardada 1 h para poupar a cota (a chave gratuita do GIPHY tem limite por
+hora). Classificação "g" (adequado para todos). A mensagem guarda
+`Mensagem.gif` ({ id, url, largura, altura, titulo }) e o servidor só aceita
+endereços do GIPHY. Sem a chave, o seletor avisa que os GIFs não foram
+configurados. O rodapé "Powered by GIPHY" é exigência dos termos do GIPHY.
+
 ## Imagens
 
 Clicar numa imagem abre o visualizador por cima do Radar (Ctrl/Cmd+clique ainda

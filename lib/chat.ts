@@ -1,3 +1,5 @@
+import { semFormatacao } from '@/lib/formato';
+
 /**
  * Chat da equipe — tipos e regras que valem no navegador e no servidor.
  *
@@ -86,6 +88,8 @@ export type MensagemUI = {
   apagada: boolean;
   /** Nulo em mensagem só de texto (e depois de apagada). */
   arquivo: ArquivoChat | null;
+  /** GIF escolhido na busca (GIPHY); o texto fica vazio. */
+  gif?: GifChat | null;
   /** Veio de outra conversa pelo "Encaminhar". */
   encaminhada?: boolean;
   /** A mensagem que esta responde, quando for resposta. */
@@ -184,7 +188,8 @@ export function outraPessoa(c: ConversaUI, meuId: string): ParticipanteUI | null
 export function previaDaMensagem(m: MensagemUI | null, meuId: string, grupo: boolean): string {
   if (!m) return 'Nenhuma mensagem ainda';
   if (m.apagada) return 'Mensagem apagada';
-  const texto = m.texto.replace(/\s+/g, ' ').trim() || (m.arquivo ? descricaoDoArquivo(m.arquivo) : '');
+  const texto = semFormatacao(m.texto).replace(/\s+/g, ' ').trim()
+    || (m.gif ? 'GIF' : m.arquivo ? descricaoDoArquivo(m.arquivo) : '');
   if (m.tipo === 'SISTEMA') return texto;
   if (m.autorId === meuId) return `Você: ${texto}`;
   return grupo && m.autorNome ? `${m.autorNome.split(' ')[0]}: ${texto}` : texto;
@@ -217,10 +222,28 @@ export function descricaoDoArquivo(a: ArquivoChat): string {
   return `Arquivo: ${a.nome}`;
 }
 
+/** Um GIF do GIPHY: o endereço da animação e o tamanho, para reservar o espaço. */
+export type GifChat = { id: string; url: string; largura: number; altura: number; titulo: string };
+
+/** Só GIFs servidos pelo GIPHY entram numa mensagem (nada de imagem de qualquer lugar). */
+export function gifValido(v: unknown): GifChat | null {
+  if (!v || typeof v !== 'object') return null;
+  const g = v as Record<string, unknown>;
+  const url = typeof g.url === 'string' ? g.url : '';
+  const id = typeof g.id === 'string' ? g.id : '';
+  const largura = Number(g.largura);
+  const altura = Number(g.altura);
+  if (!/^[A-Za-z0-9]{1,64}$/.test(id)) return null;
+  if (!/^https:\/\/(media\d?|i)\.giphy\.com\/[^\s?#]+\.(gif|webp|mp4)(\?[^\s#]*)?$/.test(url) || url.length > 500) return null;
+  if (!(largura > 0 && largura <= 2000 && altura > 0 && altura <= 2000)) return null;
+  const titulo = typeof g.titulo === 'string' ? g.titulo.slice(0, 140) : '';
+  return { id, url, largura: Math.round(largura), altura: Math.round(altura), titulo };
+}
+
 /** A citação de uma mensagem que está na tela — para mostrar a resposta antes de o servidor confirmar. */
 export function citacaoDe(m: MensagemUI): CitacaoUI {
-  const texto = m.texto.replace(/\s+/g, ' ').trim();
-  const trecho = texto || (m.arquivo ? descricaoDoArquivo(m.arquivo) : '');
+  const texto = semFormatacao(m.texto).replace(/\s+/g, ' ').trim();
+  const trecho = texto || (m.gif ? 'GIF' : m.arquivo ? descricaoDoArquivo(m.arquivo) : '');
   return {
     id: m.id,
     autorId: m.autorId,

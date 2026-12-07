@@ -3,12 +3,13 @@ import Pusher from 'pusher';
 import { NextResponse } from 'next/server';
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
+import { semFormatacao } from '@/lib/formato';
 import { sessaoAtual, type Sessao } from '@/lib/auth';
 import { limparNome, limparTipo, TAMANHO_MAXIMO, TAMANHO_MAXIMO_TEXTO } from '@/lib/anexos';
 import { apagarDoBucket, copiarNoBucket, listarNoBucket, tamanhoNoBucket } from '@/lib/r2';
 import {
   canalDoUsuario, DURACAO_MAXIMA_AUDIO, EVENTO_CONVERSA, EVENTO_MENSAGEM,
-  chaveDireta, type CitacaoUI, type ConversaUI, descricaoDoArquivo, type MensagemUI, type ReacaoUI,
+  chaveDireta, type CitacaoUI, gifValido, type ConversaUI, descricaoDoArquivo, type MensagemUI, type ReacaoUI,
 } from '@/lib/chat';
 
 /* ── Quem usa o chat ───────────────────────────────────────────────────── */
@@ -76,12 +77,13 @@ export const SELECAO_MENSAGEM = {
   arquivoTipo: true,
   arquivoTamanho: true,
   audioDuracao: true,
+  gif: true,
   encaminhada: true,
   autor: { select: { nome: true } },
   respostaA: {
     select: {
       id: true, autorId: true, texto: true, apagadaEm: true, arquivoNome: true, arquivoTipo: true,
-      arquivoTamanho: true, audioDuracao: true, autor: { select: { nome: true } },
+      arquivoTamanho: true, audioDuracao: true, gif: true, autor: { select: { nome: true } },
     },
   },
   reacoes: {
@@ -111,6 +113,7 @@ export function mensagemUI(m: MensagemBanco): MensagemUI {
         duracao: m.audioDuracao,
       }
       : null,
+    gif: m.apagadaEm ? null : gifValido(m.gif),
     encaminhada: m.encaminhada,
     reacoes: m.apagadaEm ? [] : agruparReacoes(m.reacoes),
     resposta: m.respostaA && !m.apagadaEm ? citacao(m.respostaA) : null,
@@ -124,8 +127,8 @@ function citacao(r: NonNullable<MensagemBanco['respostaA']>): CitacaoUI {
   const apagada = Boolean(r.apagadaEm);
   let trecho = '';
   if (!apagada) {
-    const texto = r.texto.replace(/\s+/g, ' ').trim();
-    trecho = texto || (r.arquivoNome
+    const texto = semFormatacao(r.texto).replace(/\s+/g, ' ').trim();
+    trecho = texto || (r.gif ? 'GIF' : r.arquivoNome
       ? descricaoDoArquivo({ nome: r.arquivoNome, tipo: r.arquivoTipo ?? '', tamanho: r.arquivoTamanho ?? 0, duracao: r.audioDuracao })
       : '');
     if (trecho.length > TAMANHO_TRECHO) trecho = `${trecho.slice(0, TAMANHO_TRECHO - 1)}…`;

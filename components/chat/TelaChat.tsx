@@ -6,10 +6,12 @@ import { useDialogo } from '@/components/Dialogo';
 import { MenuAcoes } from '@/components/MenuAcoes';
 import {
   IconeBalao, IconeBusca, IconeClipe, IconeEquipe, IconeEncaminhar, IconeMandar, IconeResponder, IconeEsquerda, IconeLapis, IconeLixeira,
-  IconeEmoji, IconeMais, IconeMicrofone, IconeUsuarioMais, IconeX,
+  IconeAspas, IconeEmoji, IconeLink, IconeListaNumeros, IconeListaPontos, IconeMais, IconeMicrofone, IconeUsuarioMais, IconeX,
 } from '@/components/icones';
 import { ReacoesMensagem } from '@/components/chat/ReacoesMensagem';
 import { SeletorEmoji } from '@/components/chat/SeletorEmoji';
+import { SeletorGif } from '@/components/chat/SeletorGif';
+import { TextoFormatado } from '@/components/chat/TextoFormatado';
 import { VisualizadorImagem } from '@/components/chat/VisualizadorImagem';
 import { ComStatus, PontoStatus, SeletorStatus } from '@/components/chat/StatusChat';
 import {
@@ -22,7 +24,7 @@ import { useChat, type AvisoChat } from '@/components/chat/ProvedorChat';
 import {
   duracaoTexto, ehAudioGravado, ehImagem, MAXIMO_ARQUIVOS_POR_ENVIO, minhaReacao, nomeDoStatus, outraPessoa, previaDaMensagem,
   citacaoDe, MAXIMO_MENSAGENS_ENCAMINHAR, REACOES, TAMANHO_MAXIMO_MENSAGEM, tituloDaConversa, trocarReacao, type ConversaUI, type MensagemUI,
-  type ReacaoUI,
+  type GifChat, type ReacaoUI,
 } from '@/lib/chat';
 import { formatarTamanho, TAMANHO_MAXIMO, TAMANHO_MAXIMO_TEXTO } from '@/lib/anexos';
 import type { Notificar } from '@/lib/tipos';
@@ -202,7 +204,7 @@ export function Conversa({
   const chat = useChat()!;
   const visivelAgora = useRef(visivel);
   visivelAgora.current = visivel;
-  const { confirmar } = useDialogo();
+  const { confirmar, pedirTexto } = useDialogo();
   // Funções estáveis do provedor: depender delas não refaz os efeitos a cada mensagem.
   const { meuId, marcarLida, ouvir } = chat;
   const grupo = conversa.tipo === 'GRUPO';
@@ -251,6 +253,10 @@ export function Conversa({
   const [arrastando, setArrastando] = useState(false);
   const [emojis, setEmojis] = useState(false);
   const fecharEmojis = useCallback(() => setEmojis(false), []);
+  const [buscandoGif, setBuscandoGif] = useState(false);
+  const fecharGifs = useCallback(() => setBuscandoGif(false), []);
+  /** A barra de formatação (negrito, itálico, listas…) aparece em cima do campo. */
+  const [formatos, setFormatos] = useState(false);
   const seletor = useRef<HTMLInputElement>(null);
 
   const rolagem = useRef<HTMLDivElement>(null);
@@ -568,6 +574,140 @@ export function Conversa({
       const pos = inicio + emoji.length;
       el.setSelectionRange(pos, pos);
     });
+  }
+
+  /**
+   * Formatação no campo: envolve a seleção com as marcas (*negrito*, _itálico_…)
+   * ou, sem seleção, põe as marcas e deixa o cursor no meio. Listas e citação
+   * valem para as linhas selecionadas (de novo, tiram).
+   */
+  function trocarTexto(novo: string, selInicio: number, selFim: number) {
+    if (novo.length > TAMANHO_MAXIMO_MENSAGEM) { notificar(`A mensagem pode ter no máximo ${TAMANHO_MAXIMO_MENSAGEM} caracteres.`, 'erro'); return; }
+    setTexto(novo);
+    requestAnimationFrame(() => {
+      const el = campo.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(selInicio, selFim);
+    });
+  }
+  function envolver(marca: string, fimMarca = marca) {
+    const el = campo.current;
+    const a = el?.selectionStart ?? texto.length;
+    const b = el?.selectionEnd ?? texto.length;
+    const sel = texto.slice(a, b);
+    // Já está envolvido: tira as marcas.
+    if (sel && texto.slice(a - marca.length, a) === marca && texto.slice(b, b + fimMarca.length) === fimMarca) {
+      trocarTexto(texto.slice(0, a - marca.length) + sel + texto.slice(b + fimMarca.length), a - marca.length, b - marca.length);
+      return;
+    }
+    // Espaços nas pontas ficam fora das marcas (senão a formatação não pega).
+    const ini = sel.length - sel.trimStart().length;
+    const fimEsp = sel.length - sel.trimEnd().length;
+    const meio = sel.trim();
+    const novo = texto.slice(0, a) + sel.slice(0, ini) + marca + meio + fimMarca + sel.slice(sel.length - fimEsp) + texto.slice(b);
+    const p = a + ini + marca.length;
+    trocarTexto(novo, p, p + meio.length);
+  }
+  function porLinha(tipo: 'lista' | 'numerada' | 'citacao') {
+    const el = campo.current;
+    const a = el?.selectionStart ?? texto.length;
+    const b = el?.selectionEnd ?? texto.length;
+    const ini = texto.lastIndexOf('\n', a - 1) + 1;
+    const fimLinha = texto.indexOf('\n', b);
+    const fim = fimLinha === -1 ? texto.length : fimLinha;
+    const linhas = texto.slice(ini, fim).split('\n');
+    const marca = { lista: /^- /, numerada: /^\d+\. /, citacao: /^> / }[tipo];
+    const todas = linhas.every((l) => marca.test(l));
+    const novas = linhas.map((l, i) => {
+      if (todas) return l.replace(marca, '');
+      const limpa = l.replace(/^(- |\d+\. |> )/, '');
+      return (tipo === 'lista' ? '- ' : tipo === 'numerada' ? `${i + 1}. ` : '> ') + limpa;
+    }).join('\n');
+    trocarTexto(texto.slice(0, ini) + novas + texto.slice(fim), ini, ini + novas.length);
+  }
+  function blocoDeCodigo() {
+    const el = campo.current;
+    const a = el?.selectionStart ?? texto.length;
+    const b = el?.selectionEnd ?? texto.length;
+    const sel = texto.slice(a, b);
+    const antes = a > 0 && texto[a - 1] !== '\n' ? '\n' : '';
+    const novo = `${texto.slice(0, a)}${antes}\`\`\`\n${sel}\n\`\`\`${texto.slice(b)}`;
+    const p = a + antes.length + 4;
+    trocarTexto(novo, p, p + sel.length);
+  }
+  async function inserirLink() {
+    const el = campo.current;
+    const a = el?.selectionStart ?? texto.length;
+    const b = el?.selectionEnd ?? texto.length;
+    const sel = texto.slice(a, b).trim();
+    const endereco = await pedirTexto({
+      titulo: 'Inserir link',
+      mensagem: sel ? `O texto "${sel.length > 40 ? `${sel.slice(0, 40)}…` : sel}" vai virar um link.` : 'O endereço aparece clicável na mensagem.',
+      rotulo: 'Endereço',
+      placeholder: 'https://…',
+      confirmar: 'Inserir',
+      validar: (v) => (/^(https?:\/\/|www\.)\S+\.\S+/i.test(v.trim()) ? null : 'Informe um endereço completo, como https://exemplo.com.br'),
+    });
+    if (!endereco) { campo.current?.focus(); return; }
+    let url = endereco.trim();
+    if (url.toLowerCase().startsWith('www.')) url = `https://${url}`;
+    const trecho = sel ? `[${sel}](${url})` : url;
+    const novo = texto.slice(0, a) + trecho + texto.slice(b);
+    trocarTexto(novo, a + trecho.length, a + trecho.length);
+  }
+  /** Atalhos de formatação no campo (Ctrl ou ⌘). */
+  function atalhoDeFormato(e: React.KeyboardEvent<HTMLTextAreaElement>): boolean {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey) return false;
+    const k = e.key.toLowerCase();
+    if (k === 'b' && !e.shiftKey) envolver('*');
+    else if (k === 'i' && !e.shiftKey) envolver('_');
+    else if (k === 'x' && e.shiftKey) envolver('~');
+    else if (k === 'e' && !e.shiftKey) envolver('`');
+    else if (k === 'k' && !e.shiftKey) void inserirLink();
+    else return false;
+    e.preventDefault();
+    return true;
+  }
+
+  /** Manda um GIF escolhido na busca: aparece na hora e o servidor confirma. */
+  async function enviarGif(g: GifChat) {
+    setBuscandoGif(false);
+    const resposta = respondendo;
+    setRespondendo(null);
+    const temporaria: MensagemUI = {
+      id: `tmp-${Date.now()}-${Math.random()}`,
+      conversaId: conversa.id,
+      autorId: meuId,
+      autorNome: null,
+      texto: '',
+      tipo: 'TEXTO',
+      criadaEm: new Date().toISOString(),
+      editadaEm: null,
+      apagada: false,
+      arquivo: null,
+      gif: g,
+      resposta: resposta ? citacaoDe(resposta) : null,
+      pendente: true,
+    };
+    ajuste.current = { tipo: 'fim' };
+    setMensagens((m) => [...(m ?? []), temporaria]);
+    const res = await fetch(`/api/chat/conversas/${conversa.id}/mensagens`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ gif: g, respostaAId: resposta?.id ?? null }),
+    }).catch(() => null);
+    const dados = await res?.json().catch(() => null);
+    if (!res?.ok || !dados) {
+      setMensagens((m) => (m ?? []).filter((x) => x.id !== temporaria.id));
+      notificar(dados?.erro ?? 'O GIF não foi enviado. Confira a conexão e tente de novo.', 'erro');
+      return;
+    }
+    setMensagens((m) => {
+      const sem = (m ?? []).filter((x) => x.id !== temporaria.id && x.id !== dados.id);
+      return [...sem, dados].sort((x, y) => x.criadaEm.localeCompare(y.criadaEm));
+    });
+    chat.registrarEnviada(dados);
   }
 
   /* Imagem que termina de carregar perto do fim: continua mostrando o fim. */
@@ -939,6 +1079,27 @@ export function Conversa({
             </div>
           ) : (
             <div className="chat-caixa">
+              {formatos && (
+                <div
+                  className="chat-formatos"
+                  role="toolbar"
+                  aria-label="Formatação"
+                  // O clique nos botões não tira o cursor (nem a seleção) do campo.
+                  onMouseDown={(e) => e.preventDefault()}
+                >
+                  <button type="button" className="chat-formato" onClick={() => envolver('*')} title="Negrito (Ctrl+B)" aria-label="Negrito"><b>B</b></button>
+                  <button type="button" className="chat-formato" onClick={() => envolver('_')} title="Itálico (Ctrl+I)" aria-label="Itálico"><i>I</i></button>
+                  <button type="button" className="chat-formato" onClick={() => envolver('~')} title="Tachado (Ctrl+Shift+X)" aria-label="Tachado"><s>S</s></button>
+                  <span className="chat-formatos-divisa" aria-hidden />
+                  <button type="button" className="chat-formato" onClick={() => void inserirLink()} title="Link (Ctrl+K)" aria-label="Link"><IconeLink size={16} /></button>
+                  <button type="button" className="chat-formato" onClick={() => envolver('`')} title="Código (Ctrl+E)" aria-label="Código"><span className="chat-formato-mono">{'</>'}</span></button>
+                  <button type="button" className="chat-formato" onClick={blocoDeCodigo} title="Bloco de código" aria-label="Bloco de código"><span className="chat-formato-mono">{'{ }'}</span></button>
+                  <span className="chat-formatos-divisa" aria-hidden />
+                  <button type="button" className="chat-formato" onClick={() => porLinha('lista')} title="Lista" aria-label="Lista"><IconeListaPontos size={16} /></button>
+                  <button type="button" className="chat-formato" onClick={() => porLinha('numerada')} title="Lista numerada" aria-label="Lista numerada"><IconeListaNumeros size={16} /></button>
+                  <button type="button" className="chat-formato" onClick={() => porLinha('citacao')} title="Citação" aria-label="Citação"><IconeAspas size={16} /></button>
+                </div>
+              )}
               <textarea
                 ref={campo}
                 className="chat-campo"
@@ -956,6 +1117,7 @@ export function Conversa({
                   adicionarAnexos(arquivos);
                 }}
                 onKeyDown={(e) => {
+                  if (atalhoDeFormato(e)) return;
                   if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                     e.preventDefault();
                     void enviar();
@@ -994,6 +1156,27 @@ export function Conversa({
                   <IconeEmoji size={19} />
                 </button>
                 {emojis && <SeletorEmoji aoEscolher={inserirEmoji} aoFechar={fecharEmojis} />}
+                {!editando && (
+                  <button
+                    className={`btn-icone chat-gif-botao${buscandoGif ? ' ativo' : ''}`}
+                    onClick={() => { setEmojis(false); setBuscandoGif((v) => !v); }}
+                    aria-label="GIFs"
+                    aria-expanded={buscandoGif}
+                    title="GIFs"
+                  >
+                    <span className="chat-gif-rotulo">GIF</span>
+                  </button>
+                )}
+                {buscandoGif && <SeletorGif aoEscolher={(g) => void enviarGif(g)} aoFechar={fecharGifs} />}
+                <button
+                  className={`btn-icone chat-formatar-botao${formatos ? ' ativo' : ''}`}
+                  onClick={() => { setFormatos((v) => !v); requestAnimationFrame(() => campo.current?.focus()); }}
+                  aria-label="Formatação do texto"
+                  aria-pressed={formatos}
+                  title="Formatação (negrito, itálico, listas, links…)"
+                >
+                  <span className="chat-formatar-rotulo">Aa</span>
+                </button>
                 <span className="chat-dica">Enter envia · Shift+Enter quebra a linha · arraste ou cole arquivos aqui</span>
                 {podeMandar || editando ? (
                   <button
@@ -1121,7 +1304,18 @@ function Balao({
           ) : (
             <>
               {m.arquivo && <ArquivoNaMensagem m={m} aoCarregarImagem={aoCarregarImagem} aoAbrirImagem={aoAbrirImagem} />}
-              {m.texto && <div className={`chat-texto${soEmoji(m.texto) ? ' so-emoji' : ''}`}>{comLinks(m.texto)}</div>}
+              {m.gif && (
+              <div className="chat-gif" style={{ aspectRatio: `${m.gif.largura} / ${m.gif.altura}` }}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={m.gif.url} alt={m.gif.titulo || 'GIF'} loading="lazy" onLoad={(e) => aoCarregarImagem(e.currentTarget)} />
+                <span className="chat-gif-selo">GIF</span>
+              </div>
+            )}
+            {m.texto && (
+              <div className={`chat-texto${soEmoji(m.texto) ? ' so-emoji' : ''}`}>
+                {soEmoji(m.texto) ? m.texto : <TextoFormatado texto={m.texto} />}
+              </div>
+            )}
             </>
           )}
           <div className="chat-hora">
@@ -1239,13 +1433,3 @@ function soEmoji(texto: string): boolean {
   return [...new Intl.Segmenter('pt-BR', { granularity: 'grapheme' }).segment(t)].length <= 3;
 }
 
-const LINK = /(https?:\/\/[^\s<]+[^\s<.,;:!?)\]'"])/g;
-
-/** Endereços viram links clicáveis; o resto continua texto puro (sem HTML). */
-function comLinks(texto: string): React.ReactNode[] {
-  return texto.split(LINK).map((parte, i) => (
-    i % 2 === 1
-      ? <a key={i} href={parte} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()}>{parte}</a>
-      : parte
-  ));
-}
