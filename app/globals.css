@@ -4573,3 +4573,36 @@ a.chat-arq-nome:hover { text-decoration: underline !important; }
 .chat-gif-opcao img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .chat-gifs-aviso { column-span: all; padding: 24px 8px; text-align: center; font-size: 13px; color: var(--tinta-tenue); }
 .chat-gifs-rodape { padding: 6px 12px 8px; border-top: 1px solid var(--borda); font-size: 10.5px; font-weight: 700; color: var(--tinta-tenue); text-align: right; letter-spacing: .02em; }
+
+/* Cor do texto: tons que se leem no balão branco e no azul (os meus). */
+.fmt-cor-vermelho { --cor-claro: #dc2626; --cor-escuro: #fecaca; }
+.fmt-cor-laranja { --cor-claro: #ea580c; --cor-escuro: #fed7aa; }
+.fmt-cor-verde { --cor-claro: #16a34a; --cor-escuro: #bbf7d0; }
+.fmt-cor-azul { --cor-claro: #2563eb; --cor-escuro: #a5f3fc; }
+.fmt-cor-roxo { --cor-claro: #9333ea; --cor-escuro: #e9d5ff; }
+.fmt-cor-cinza { --cor-claro: #64748b; --cor-escuro: #cbd5e1; }
+.chat-texto .fmt-cor { color: var(--cor-claro); }
+.chat-msg.minha .chat-texto .fmt-cor { color: var(--cor-escuro); }
+.chat-cor { position: relative; display: inline-flex; }
+.chat-formato-letra {
+  font-weight: 800; font-size: 14px; line-height: 1; padding-bottom: 2px;
+  border-bottom: 3px solid; border-image: linear-gradient(90deg, #dc2626, #ea580c, #16a34a, #2563eb, #9333ea) 1;
+}
+.chat-formato.ativo { background: var(--marca-clara); color: var(--marca); }
+.chat-formato-link { display: inline-flex; align-items: center; gap: 4px; font-size: 12.5px; font-weight: 600; }
+.chat-paleta {
+  position: absolute; left: 0; bottom: calc(100% + 6px); z-index: 7; display: flex; gap: 6px; padding: 7px;
+  background: var(--superficie); border: 1px solid var(--borda); border-radius: 12px;
+  box-shadow: 0 12px 30px rgba(15, 23, 42, .16); animation: chat-quem-surgir .14s cubic-bezier(.22, 1, .36, 1);
+}
+.chat-paleta-cor {
+  width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--superficie); cursor: pointer;
+  background: var(--cor-claro); box-shadow: 0 0 0 1px var(--borda-forte); transition: transform .1s;
+}
+.chat-paleta-cor:hover { transform: scale(1.15); }
+.fmt-amostra-vermelho { --cor-claro: #dc2626; }
+.fmt-amostra-laranja { --cor-claro: #ea580c; }
+.fmt-amostra-verde { --cor-claro: #16a34a; }
+.fmt-amostra-azul { --cor-claro: #2563eb; }
+.fmt-amostra-roxo { --cor-claro: #9333ea; }
+.fmt-amostra-cinza { --cor-claro: #64748b; }

@@ -12,6 +12,7 @@ import { ReacoesMensagem } from '@/components/chat/ReacoesMensagem';
 import { SeletorEmoji } from '@/components/chat/SeletorEmoji';
 import { SeletorGif } from '@/components/chat/SeletorGif';
 import { TextoFormatado } from '@/components/chat/TextoFormatado';
+import { CORES_TEXTO } from '@/lib/formato';
 import { VisualizadorImagem } from '@/components/chat/VisualizadorImagem';
 import { ComStatus, PontoStatus, SeletorStatus } from '@/components/chat/StatusChat';
 import {
@@ -257,6 +258,8 @@ export function Conversa({
   const fecharGifs = useCallback(() => setBuscandoGif(false), []);
   /** A barra de formatação (negrito, itálico, listas…) aparece em cima do campo. */
   const [formatos, setFormatos] = useState(false);
+  /** A paleta de cores do texto, aberta pelo botão "A" da barra de formatação. */
+  const [paleta, setPaleta] = useState(false);
   const seletor = useRef<HTMLInputElement>(null);
 
   const rolagem = useRef<HTMLDivElement>(null);
@@ -1091,7 +1094,36 @@ export function Conversa({
                   <button type="button" className="chat-formato" onClick={() => envolver('_')} title="Itálico (Ctrl+I)" aria-label="Itálico"><i>I</i></button>
                   <button type="button" className="chat-formato" onClick={() => envolver('~')} title="Tachado (Ctrl+Shift+X)" aria-label="Tachado"><s>S</s></button>
                   <span className="chat-formatos-divisa" aria-hidden />
-                  <button type="button" className="chat-formato" onClick={() => void inserirLink()} title="Link (Ctrl+K)" aria-label="Link"><IconeLink size={16} /></button>
+                  <span className="chat-cor">
+                    <button
+                      type="button"
+                      className={`chat-formato chat-formato-cor${paleta ? ' ativo' : ''}`}
+                      onClick={() => setPaleta((v) => !v)}
+                      title="Cor do texto"
+                      aria-label="Cor do texto"
+                      aria-expanded={paleta}
+                    >
+                      <span className="chat-formato-letra">A</span>
+                    </button>
+                    {paleta && (
+                      <span className="chat-paleta" role="menu" aria-label="Cores do texto">
+                        {CORES_TEXTO.map((c) => (
+                          <button
+                            key={c.nome}
+                            type="button"
+                            role="menuitem"
+                            className={`chat-paleta-cor fmt-amostra-${c.nome}`}
+                            onClick={() => { envolver(`{{${c.nome}:`, '}}'); setPaleta(false); }}
+                            title={c.rotulo}
+                            aria-label={c.rotulo}
+                          />
+                        ))}
+                      </span>
+                    )}
+                  </span>
+                  <button type="button" className="chat-formato chat-formato-link" onClick={() => void inserirLink()} title="Inserir link (Ctrl+K)" aria-label="Link">
+                    <IconeLink size={15} /> <span>Link</span>
+                  </button>
                   <button type="button" className="chat-formato" onClick={() => envolver('`')} title="Código (Ctrl+E)" aria-label="Código"><span className="chat-formato-mono">{'</>'}</span></button>
                   <button type="button" className="chat-formato" onClick={blocoDeCodigo} title="Bloco de código" aria-label="Bloco de código"><span className="chat-formato-mono">{'{ }'}</span></button>
                   <span className="chat-formatos-divisa" aria-hidden />
@@ -1170,7 +1202,7 @@ export function Conversa({
                 {buscandoGif && <SeletorGif aoEscolher={(g) => void enviarGif(g)} aoFechar={fecharGifs} />}
                 <button
                   className={`btn-icone chat-formatar-botao${formatos ? ' ativo' : ''}`}
-                  onClick={() => { setFormatos((v) => !v); requestAnimationFrame(() => campo.current?.focus()); }}
+                  onClick={() => { setFormatos((v) => !v); setPaleta(false); requestAnimationFrame(() => campo.current?.focus()); }}
                   aria-label="Formatação do texto"
                   aria-pressed={formatos}
                   title="Formatação (negrito, itálico, listas, links…)"

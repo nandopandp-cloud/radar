@@ -1,6 +1,7 @@
 'use client';
 
 import { Fragment } from 'react';
+import { MARCA_COR } from '@/lib/formato';
 
 /**
  * Mostra o texto de uma mensagem com a formatação aplicada (ver lib/formato.ts).
@@ -15,6 +16,7 @@ const INLINE = new RegExp([
   '(?<![\\p{L}\\p{N}_])_(?=\\S)([^_\\n]*?\\S)_(?![\\p{L}\\p{N}_])', //   5 itálico
   '(?<![\\p{L}\\p{N}~])~(?=\\S)([^~\\n]*?\\S)~(?![\\p{L}\\p{N}~])', //   6 tachado
   '(https?:\\/\\/[^\\s<>"]*[^\\s<>".,;:!?)\\]\'"*_~`]|www\\.[^\\s<>"]*[^\\s<>".,;:!?)\\]\'"*_~`])', // 7 endereço solto
+  MARCA_COR.source, //                                            8 cor, 9 texto
 ].join('|'), 'gu');
 
 function link(href: string, conteudo: React.ReactNode, chave: string) {
@@ -39,6 +41,7 @@ function emLinha(texto: string, chave: string): React.ReactNode[] {
     else if (m[5] !== undefined) saida.push(<em key={k}>{emLinha(m[5], k)}</em>);
     else if (m[6] !== undefined) saida.push(<s key={k}>{emLinha(m[6], k)}</s>);
     else if (m[7] !== undefined) saida.push(link(m[7].startsWith('www.') ? `https://${m[7]}` : m[7], m[7], k));
+    else if (m[8] !== undefined) saida.push(<span key={k} className={`fmt-cor fmt-cor-${m[8]}`}>{emLinha(m[9], k)}</span>);
     ultimo = i + m[0].length;
   }
   if (ultimo < texto.length) saida.push(texto.slice(ultimo));

@@ -81,11 +81,12 @@ sendo do administrador, em "Detalhes".
 
 ## Formatação do texto
 
-Botão "Aa" mostra a barra (negrito, itálico, tachado, link, código, bloco de
-código, lista, lista numerada, citação); atalhos Ctrl/⌘+B, I, E, K e
+Botão "Aa" mostra a barra (negrito, itálico, tachado, cor do texto, link,
+código, bloco de código, lista, lista numerada, citação); atalhos Ctrl/⌘+B, I, E, K e
 Ctrl/⌘+Shift+X. O texto guarda as marcas no estilo WhatsApp/Slack —
 `*negrito*`, `_itálico_`, `~tachado~`, `` `código` ``, ```` ``` ```` blocos,
-`[texto](https://…)`, `- item`, `1. item`, `> citação` — e a tela interpreta
+`[texto](https://…)`, `{{verde:texto}}` (cores: vermelho, laranja, verde,
+azul, roxo, cinza — com tons próprios para o balão azul), `- item`, `1. item`, `> citação` — e a tela interpreta
 (`components/chat/TextoFormatado.tsx`), montando elementos React: HTML digitado
 nunca vira elemento. Marcas no meio de palavras (arquivo_final_v2) não
 formatam. Prévias, avisos e citações mostram o texto sem as marcas
