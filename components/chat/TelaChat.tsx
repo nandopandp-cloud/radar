@@ -4,7 +4,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { Avatar } from '@/components/Avatar';
 import { useDialogo } from '@/components/Dialogo';
 import {
-  IconeBalao, IconeBusca, IconeClipe, IconeEnviar, IconeEquipe, IconeEsquerda, IconeLapis, IconeLixeira,
+  IconeBalao, IconeBusca, IconeClipe, IconeEquipe, IconeMandar, IconeEsquerda, IconeLapis, IconeLixeira,
   IconeEmoji, IconeMais, IconeMicrofone, IconeUsuarioMais, IconeX,
 } from '@/components/icones';
 import { SeletorEmoji } from '@/components/chat/SeletorEmoji';
@@ -15,8 +15,9 @@ import { ModalGrupo } from '@/components/chat/ModalGrupo';
 import { ModalPessoas } from '@/components/chat/ModalPessoas';
 import { useChat, type AvisoChat } from '@/components/chat/ProvedorChat';
 import {
-  duracaoTexto, ehAudioGravado, ehImagem, MAXIMO_ARQUIVOS_POR_ENVIO, outraPessoa, previaDaMensagem,
-  TAMANHO_MAXIMO_MENSAGEM, tituloDaConversa, type ConversaUI, type MensagemUI,
+  duracaoTexto, ehAudioGravado, ehImagem, MAXIMO_ARQUIVOS_POR_ENVIO, minhaReacao, outraPessoa, previaDaMensagem,
+  REACOES, TAMANHO_MAXIMO_MENSAGEM, tituloDaConversa, trocarReacao, type ConversaUI, type MensagemUI,
+  type ReacaoUI,
 } from '@/lib/chat';
 import { formatarTamanho, TAMANHO_MAXIMO, TAMANHO_MAXIMO_TEXTO } from '@/lib/anexos';
 import type { Notificar } from '@/lib/tipos';
@@ -238,8 +239,10 @@ function Conversa({
       }
       return [...base].sort((a, b) => a.criadaEm.localeCompare(b.criadaEm));
     });
-    const novaDeOutro = chegadas.some((m) => m.autorId !== meuId && !lista.current?.some((x) => x.id === m.id));
-    if (fim || !novaDeOutro) ajuste.current = { tipo: 'fim' };
+    const novas = chegadas.filter((m) => !lista.current?.some((x) => x.id === m.id));
+    const novaDeOutro = novas.some((m) => m.autorId !== meuId);
+    // Só mudou o que já estava na tela (edição, reação): fica onde está.
+    if (novas.length === 0) { /* nada a rolar */ } else if (fim || !novaDeOutro) ajuste.current = { tipo: 'fim' };
     else setNovasAbaixo(true);
     // Chegou de outra pessoa com a conversa à vista: já foi lida, mesmo antes de a lista saber.
     if (novaDeOutro && document.visibilityState === 'visible') marcarLida(conversa.id, true);
@@ -281,7 +284,8 @@ function Conversa({
     const atuais = new Map((lista.current ?? []).map((m) => [m.id, m]));
     juntar((dados.mensagens as MensagemUI[]).filter((m) => {
       const velha = atuais.get(m.id);
-      return !velha || velha.editadaEm !== m.editadaEm || velha.apagada !== m.apagada;
+      return !velha || velha.editadaEm !== m.editadaEm || velha.apagada !== m.apagada
+        || JSON.stringify(velha.reacoes ?? []) !== JSON.stringify(m.reacoes ?? []);
     }));
   }, [conversa.id, juntar]);
 
@@ -519,6 +523,28 @@ function Conversa({
     cancelarEdicao();
   }
 
+  /** Põe, troca ou tira a minha reação; aparece na hora e o servidor confirma. */
+  async function reagir(m: MensagemUI, emoji: string) {
+    setSelecionada(null);
+    const novo = minhaReacao(m.reacoes, meuId) === emoji ? null : emoji;
+    const eu = { id: meuId, nome: chat.pessoas.find((p) => p.id === meuId)?.nome ?? 'Você' };
+    const trocar = (reacoes: ReacaoUI[] | undefined) =>
+      setMensagens((l) => (l ?? []).map((x) => (x.id === m.id ? { ...x, reacoes } : x)));
+    trocar(trocarReacao(m.reacoes, eu, novo));
+    const res = await fetch(`/api/chat/mensagens/${m.id}/reacao`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ emoji: novo }),
+    }).catch(() => null);
+    const dados = await res?.json().catch(() => null);
+    if (!res?.ok || !dados) {
+      trocar(m.reacoes);
+      notificar(dados?.erro ?? 'Não foi possível reagir.', 'erro');
+      return;
+    }
+    setMensagens((l) => (l ?? []).map((x) => (x.id === dados.id ? dados : x)));
+  }
+
   function comecarEdicao(m: MensagemUI) {
     setEditando(m);
     setTexto(m.texto);
@@ -639,6 +665,8 @@ function Conversa({
                 aoSelecionar={() => setSelecionada((s) => (s === b.mensagem.id ? null : b.mensagem.id))}
                 aoEditar={() => comecarEdicao(b.mensagem)}
                 aoApagar={() => void apagar(b.mensagem)}
+                meuId={meuId}
+                aoReagir={(emoji) => void reagir(b.mensagem, emoji)}
               />
             )}
           </Fragment>
@@ -698,7 +726,7 @@ function Conversa({
                 Gravando · {duracaoTexto(gravador.segundos)}
               </div>
               <button className="btn btn-primario chat-enviar" onClick={() => gravador.parar(true)} aria-label="Enviar áudio" title="Enviar áudio">
-                <IconeEnviar size={17} />
+                <IconeMandar size={18} />
               </button>
             </div>
           ) : (
@@ -765,7 +793,7 @@ function Conversa({
                     disabled={!podeMandar}
                     aria-label={editando ? 'Salvar edição' : 'Enviar'}
                   >
-                    <IconeEnviar size={17} />
+                    <IconeMandar size={18} />
                   </button>
                 ) : (
                   <button
@@ -795,7 +823,7 @@ function Conversa({
 }
 
 function Balao({
-  m, minha, grupo, continua, selecionada, avatar, aoSelecionar, aoEditar, aoApagar, aoCarregarImagem,
+  m, minha, grupo, continua, selecionada, avatar, meuId, aoSelecionar, aoEditar, aoApagar, aoReagir, aoCarregarImagem,
 }: {
   m: MensagemUI;
   minha: boolean;
@@ -803,14 +831,19 @@ function Balao({
   continua: boolean;
   selecionada: boolean;
   avatar: string | null;
+  meuId: string;
   aoSelecionar: () => void;
   aoEditar: () => void;
   aoApagar: () => void;
+  aoReagir: (emoji: string) => void;
   aoCarregarImagem: (el: HTMLElement) => void;
 }) {
+  const podeReagir = m.tipo === 'TEXTO' && !m.apagada && !m.pendente;
   const comAcoes = minha && !m.apagada && !m.pendente;
   const audio = m.arquivo !== null && ehAudioGravado(m.arquivo);
   const soImagem = m.arquivo !== null && ehImagem(m.arquivo) && !m.texto;
+  const reacoes = m.apagada ? [] : (m.reacoes ?? []);
+  const minhaAtual = minhaReacao(reacoes, meuId);
   return (
     <div className={`chat-msg${minha ? ' minha' : ''}${continua ? ' continua' : ''}${selecionada ? ' selecionada' : ''}`}>
       {grupo && !minha && (
@@ -818,36 +851,78 @@ function Balao({
           {!continua && <Avatar nome={m.autorNome ?? '?'} avatar={avatar} tamanho="sm" />}
         </span>
       )}
-      <div
-        className={`chat-balao${m.apagada ? ' apagada' : ''}${m.pendente ? ' pendente' : ''}${m.arquivo ? ' com-arquivo' : ''}${soImagem ? ' so-imagem' : ''}`}
-        onClick={(e) => { if (comAcoes) { e.stopPropagation(); aoSelecionar(); } }}
-      >
-        {grupo && !minha && !continua && <div className="chat-autor">{m.autorNome ?? 'Ex-membro'}</div>}
-        {m.apagada ? (
-          <div className="chat-texto">Mensagem apagada</div>
-        ) : (
-          <>
-            {m.arquivo && <ArquivoNaMensagem m={m} aoCarregarImagem={aoCarregarImagem} />}
-            {m.texto && <div className={`chat-texto${soEmoji(m.texto) ? ' so-emoji' : ''}`}>{comLinks(m.texto)}</div>}
-          </>
-        )}
-        <div className="chat-hora">
-          {m.editadaEm && !m.apagada ? 'editada · ' : ''}
-          {m.pendente ? 'enviando…' : hora(m.criadaEm)}
-        </div>
-      </div>
-      {comAcoes && (
-        <div className="chat-acoes">
-          {!audio && (
-            <button className="btn-icone" onClick={aoEditar} aria-label={m.arquivo ? 'Editar legenda' : 'Editar mensagem'} title={m.arquivo ? 'Editar legenda' : 'Editar'}>
-              <IconeLapis size={15} />
-            </button>
+      <div className="chat-balao-coluna">
+        <div
+          className={`chat-balao${m.apagada ? ' apagada' : ''}${m.pendente ? ' pendente' : ''}${m.arquivo ? ' com-arquivo' : ''}${soImagem ? ' so-imagem' : ''}`}
+          onClick={(e) => { if (podeReagir) { e.stopPropagation(); aoSelecionar(); } }}
+        >
+          {grupo && !minha && !continua && <div className="chat-autor">{m.autorNome ?? 'Ex-membro'}</div>}
+          {m.apagada ? (
+            <div className="chat-texto">Mensagem apagada</div>
+          ) : (
+            <>
+              {m.arquivo && <ArquivoNaMensagem m={m} aoCarregarImagem={aoCarregarImagem} />}
+              {m.texto && <div className={`chat-texto${soEmoji(m.texto) ? ' so-emoji' : ''}`}>{comLinks(m.texto)}</div>}
+            </>
           )}
-          <button className="btn-icone" onClick={aoApagar} aria-label="Apagar mensagem" title="Apagar">
-            <IconeLixeira size={15} />
-          </button>
+          <div className="chat-hora">
+            {m.editadaEm && !m.apagada ? 'editada · ' : ''}
+            {m.pendente ? 'enviando…' : hora(m.criadaEm)}
+          </div>
         </div>
-      )}
+        {reacoes.length > 0 && (
+          <div className="chat-reacoes">
+            {reacoes.map((r) => {
+              const minhaEsta = r.emoji === minhaAtual;
+              const nomes = r.pessoas.map((p) => (p.id === meuId ? 'Você' : p.nome));
+              const rotulo = REACOES.find((x) => x.emoji === r.emoji)?.nome ?? 'Reação';
+              return (
+                <button
+                  key={r.emoji}
+                  type="button"
+                  className={`chat-reacao${minhaEsta ? ' minha' : ''}`}
+                  onClick={() => aoReagir(r.emoji)}
+                  title={`${rotulo}: ${nomes.join(', ')}${minhaEsta ? ' · clique para tirar a sua' : ''}`}
+                  aria-label={`${rotulo}, ${r.pessoas.length} ${r.pessoas.length === 1 ? 'pessoa' : 'pessoas'}: ${nomes.join(', ')}`}
+                  aria-pressed={minhaEsta}
+                >
+                  <span className="chat-reacao-emoji">{r.emoji}</span>
+                  <span className="chat-reacao-conta">{r.pessoas.length}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+        {podeReagir && (
+          <div className="chat-acoes">
+            {REACOES.map((r) => (
+              <button
+                key={r.emoji}
+                type="button"
+                className={`chat-reagir${minhaAtual === r.emoji ? ' ativo' : ''}`}
+                onClick={(e) => { e.stopPropagation(); e.currentTarget.blur(); aoReagir(r.emoji); }}
+                aria-label={minhaAtual === r.emoji ? `Tirar reação: ${r.nome}` : r.nome}
+                title={r.nome}
+              >
+                {r.emoji}
+              </button>
+            ))}
+            {comAcoes && (
+              <>
+                <span className="chat-acoes-divisa" aria-hidden />
+                {!audio && (
+                  <button className="btn-icone" onClick={(e) => { e.stopPropagation(); aoEditar(); }} aria-label={m.arquivo ? 'Editar legenda' : 'Editar mensagem'} title={m.arquivo ? 'Editar legenda' : 'Editar'}>
+                    <IconeLapis size={15} />
+                  </button>
+                )}
+                <button className="btn-icone" onClick={(e) => { e.stopPropagation(); aoApagar(); }} aria-label="Apagar mensagem" title="Apagar">
+                  <IconeLixeira size={15} />
+                </button>
+              </>
+            )}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

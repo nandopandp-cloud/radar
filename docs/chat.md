@@ -49,6 +49,18 @@ Liberado para toda a equipe em 08/12/2026 (Pusher configurado, `CHAT_PARA_TODOS=
 - Apagar a mensagem ou o grupo tira o arquivo do R2 na hora; o cron diário
   apaga o que sobrar sem mensagem (envio abandonado, conversa apagada).
 
+## Reações
+
+Ao passar o mouse sobre uma mensagem (no celular, tocando nela) aparece uma
+barra com 👍 👎 ❤️ 🎉 🚀; na mensagem própria, a mesma barra tem editar e apagar.
+
+- Uma reação por pessoa em cada mensagem: escolher outra troca; escolher a
+  mesma (ou clicar no contador dela embaixo do balão) tira.
+- O contador mostra quantos reagiram; passar o mouse mostra quem.
+- Reação não toca som nem conta como mensagem não lida.
+- Fica na tabela `ReacaoMensagem` e chega aos outros pelo mesmo evento de
+  mensagem alterada do Pusher. Apagar a mensagem apaga as reações dela.
+
 ## Grupos
 
 Quem cria é administrador. Administrador renomeia, adiciona, remove, promove

@@ -8,7 +8,7 @@ import { limparNome, limparTipo, TAMANHO_MAXIMO, TAMANHO_MAXIMO_TEXTO } from '@/
 import { apagarDoBucket, listarNoBucket, tamanhoNoBucket } from '@/lib/r2';
 import {
   canalDoUsuario, DURACAO_MAXIMA_AUDIO, EVENTO_CONVERSA, EVENTO_MENSAGEM,
-  type ConversaUI, type MensagemUI,
+  type ConversaUI, type MensagemUI, type ReacaoUI,
 } from '@/lib/chat';
 
 /* ── Quem usa o chat ───────────────────────────────────────────────────── */
@@ -77,6 +77,10 @@ export const SELECAO_MENSAGEM = {
   arquivoTamanho: true,
   audioDuracao: true,
   autor: { select: { nome: true } },
+  reacoes: {
+    orderBy: { criadaEm: 'asc' },
+    select: { emoji: true, usuarioId: true, usuario: { select: { nome: true } } },
+  },
 } satisfies Prisma.MensagemSelect;
 
 type MensagemBanco = Prisma.MensagemGetPayload<{ select: typeof SELECAO_MENSAGEM }>;
@@ -100,7 +104,19 @@ export function mensagemUI(m: MensagemBanco): MensagemUI {
         duracao: m.audioDuracao,
       }
       : null,
+    reacoes: m.apagadaEm ? [] : agruparReacoes(m.reacoes),
   };
+}
+
+/** Junta as reações por emoji, na ordem da primeira vez que cada uma apareceu. */
+function agruparReacoes(lista: MensagemBanco['reacoes']): ReacaoUI[] {
+  const grupos = new Map<string, ReacaoUI>();
+  for (const r of lista) {
+    const g = grupos.get(r.emoji) ?? { emoji: r.emoji, pessoas: [] };
+    g.pessoas.push({ id: r.usuarioId, nome: r.usuario.nome });
+    grupos.set(r.emoji, g);
+  }
+  return [...grupos.values()];
 }
 
 /** As conversas de uma pessoa, com a última mensagem e quantas ela não leu. */

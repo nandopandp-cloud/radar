@@ -51,6 +51,7 @@ model Usuario {
   edicoesGoogle     EdicaoGoogle[]
   conversas         ParticipanteConversa[]
   mensagensChat     Mensagem[]
+  reacoesChat       ReacaoMensagem[]
 
   @@index([ativo])
 }
@@ -607,7 +608,22 @@ model Mensagem {
   arquivoTamanho Int?
   /// Segundos do áudio gravado no chat; nulo nos demais arquivos.
   audioDuracao   Int?
+  reacoes        ReacaoMensagem[]
 
   @@index([conversaId, criadaEm])
   @@index([arquivoChave])
+}
+
+/// Reação a uma mensagem do chat (👍 👎 ❤️ 🎉 🚀). Uma por pessoa: escolher
+/// outra troca a anterior; escolher a mesma tira.
+model ReacaoMensagem {
+  mensagemId String
+  mensagem   Mensagem @relation(fields: [mensagemId], references: [id], onDelete: Cascade)
+  usuarioId  String
+  usuario    Usuario  @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  emoji      String
+  criadaEm   DateTime @default(now())
+
+  @@id([mensagemId, usuarioId])
+  @@index([usuarioId])
 }

@@ -494,6 +494,13 @@ export const IconeEnviar = ({ size = 19, className }: P) => (
   </svg>
 );
 
+/** Aviãozinho de papel, preenchido — o botão de mandar mensagem no chat. */
+export const IconeMandar = ({ size = 19, className }: P) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden>
+    <path d="M3.6 3.3 21.1 10.9c.9.4.9 1.8 0 2.2L3.6 20.7c-.95.4-1.9-.5-1.55-1.47L4.5 12.8h6.9a.8.8 0 0 0 0-1.6H4.5L2.05 4.77C1.7 3.8 2.65 2.9 3.6 3.3z" />
+  </svg>
+);
+
 /** Seta dupla — recolhe e expande a barra lateral. */
 export const IconeDuploEsquerda = ({ size = 19, className }: P) => (
   <svg {...base(size)} className={className}>

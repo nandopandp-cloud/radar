@@ -63,6 +63,7 @@ export async function DELETE(_req: Request, { params }: Ctx) {
       texto: '',
       apagadaEm: m.apagadaEm ?? new Date(),
       arquivoChave: null, arquivoNome: null, arquivoTipo: null, arquivoTamanho: null, audioDuracao: null,
+      reacoes: { deleteMany: {} },
     },
     select: SELECAO_MENSAGEM,
   });

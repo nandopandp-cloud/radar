@@ -27,6 +27,42 @@ export type ArquivoChat = {
   duracao: number | null;
 };
 
+/** As reações possíveis, na ordem em que aparecem ao passar o mouse. */
+export const REACOES = [
+  { emoji: '👍', nome: 'Curtir' },
+  { emoji: '👎', nome: 'Descurtir' },
+  { emoji: '❤️', nome: 'Amei' },
+  { emoji: '🎉', nome: 'Comemorar' },
+  { emoji: '🚀', nome: 'Foguete' },
+] as const;
+
+export function ehReacao(emoji: unknown): emoji is string {
+  return typeof emoji === 'string' && REACOES.some((r) => r.emoji === emoji);
+}
+
+/** Uma reação e quem a deu, na ordem em que reagiram. */
+export type ReacaoUI = { emoji: string; pessoas: { id: string; nome: string }[] };
+
+/** Minha reação atual na mensagem, se houver. */
+export function minhaReacao(reacoes: ReacaoUI[] | undefined, meuId: string): string | null {
+  return reacoes?.find((r) => r.pessoas.some((p) => p.id === meuId))?.emoji ?? null;
+}
+
+/** As reações depois de eu trocar a minha (null tira). Para mostrar antes de o servidor responder. */
+export function trocarReacao(
+  reacoes: ReacaoUI[] | undefined,
+  eu: { id: string; nome: string },
+  emoji: string | null,
+): ReacaoUI[] {
+  const sem = (reacoes ?? [])
+    .map((r) => ({ ...r, pessoas: r.pessoas.filter((p) => p.id !== eu.id) }))
+    .filter((r) => r.pessoas.length > 0);
+  if (!emoji) return sem;
+  const grupo = sem.find((r) => r.emoji === emoji);
+  if (grupo) return sem.map((r) => (r === grupo ? { ...r, pessoas: [...r.pessoas, eu] } : r));
+  return [...sem, { emoji, pessoas: [eu] }];
+}
+
 export type MensagemUI = {
   id: string;
   conversaId: string;
@@ -40,6 +76,8 @@ export type MensagemUI = {
   apagada: boolean;
   /** Nulo em mensagem só de texto (e depois de apagada). */
   arquivo: ArquivoChat | null;
+  /** Vazia em mensagem sem reação (e depois de apagada). */
+  reacoes?: ReacaoUI[];
   /** Só no navegador: enviada, ainda sem confirmação do servidor. */
   pendente?: boolean;
   /** Só no navegador: quanto do arquivo já subiu (0 a 1). */
