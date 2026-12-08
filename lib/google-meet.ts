@@ -81,16 +81,43 @@ async function erroDoMeet(res: Response): Promise<Error> {
  * (sem janela). Com prompt "none", quem já autorizou antes passa direto, sem
  * ver nada; na primeira vez, o Google mostra a tela de consentimento.
  */
-export function urlDeAutorizacaoDoMeet(retorno: string, estado: string, prompt: 'none' | 'consent' | 'select_account'): string {
+export function urlDeAutorizacaoDoMeet(
+  retorno: string,
+  estado: string,
+  opcoes: { silencioso: boolean; conta?: string | null },
+): string {
   const u = new URL('https://accounts.google.com/o/oauth2/v2/auth');
   u.searchParams.set('client_id', CLIENT_ID);
   u.searchParams.set('redirect_uri', retorno);
   u.searchParams.set('response_type', 'token');
-  u.searchParams.set('scope', ESCOPO);
+  // O e-mail serve só para lembrar qual conta Google usar da próxima vez.
+  u.searchParams.set('scope', `openid email ${ESCOPO}`);
   u.searchParams.set('include_granted_scopes', 'true');
   u.searchParams.set('state', estado);
-  u.searchParams.set('prompt', prompt);
+  // Silencioso: quem já autorizou passa direto. Senão, sem "prompt": o Google
+  // mostra só o mínimo (escolher a conta, se precisar; consentimento, só se faltar).
+  if (opcoes.silencioso) u.searchParams.set('prompt', 'none');
+  // Com mais de uma conta Google no navegador, dizer qual evita a tela de escolha.
+  if (opcoes.conta) u.searchParams.set('login_hint', opcoes.conta);
   return u.toString();
+}
+
+const CHAVE_CONTA = 'radar:meet-conta';
+
+/** A conta Google usada da última vez (para o Google não perguntar de novo). */
+export function contaDoMeetLembrada(): string | null {
+  try { return localStorage.getItem(CHAVE_CONTA); } catch { return null; }
+}
+
+/** Anota qual conta Google autorizou, a partir do próprio token. */
+export async function lembrarContaDoMeet(acesso: string): Promise<void> {
+  const res = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+    headers: { authorization: `Bearer ${acesso}` },
+  }).catch(() => null);
+  const dados = await res?.json().catch(() => null) as { email?: string } | null;
+  if (dados?.email) {
+    try { localStorage.setItem(CHAVE_CONTA, dados.email); } catch { /* sem armazenamento: pergunta de novo */ }
+  }
 }
 
 /** Cria a sala com um token já obtido (o caminho da página /chamada/nova). */

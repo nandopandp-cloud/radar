@@ -7,8 +7,11 @@ com o botão **Entrar** (o link é `https://meet.google.com/abc-mnop-xyz`).
 - **Quem chama:** a câmera abre uma aba nova em `/chamada/nova`
   (`app/chamada/nova/page.tsx`), que vai ao Google e volta na própria aba
   (OAuth com `prompt=none`): quem já autorizou passa direto, sem ver nada; só
-  na primeira vez (ou com mais de uma conta Google no navegador) o Google
-  mostra a tela dele. A aba cria a sala, manda o convite para a conversa e
+  na primeira vez o Google mostra a tela dele. O Radar lembra qual conta Google
+  autorizou (escopos `openid email`, guardado no navegador) e manda
+  `login_hint` nas próximas — assim, mesmo com várias contas Google abertas, o
+  Google não pergunta de novo. Se a tentativa silenciosa falhar, a segunda vai
+  sem `prompt` (o Google mostra só o mínimo), nunca forçando o consentimento. A aba cria a sala, manda o convite para a conversa e
   segue para o Meet. Se o navegador bloquear a aba, cai no caminho antigo
   (janela do Google + cartão "Entrar").
 - **Quem recebe:** aparece o aviso de chamada (`AvisoChamada.tsx`) por cima

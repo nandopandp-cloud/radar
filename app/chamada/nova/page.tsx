@@ -1,7 +1,9 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { criarSalaComToken, meetConfigurado, urlDeAutorizacaoDoMeet } from '@/lib/google-meet';
+import {
+  contaDoMeetLembrada, criarSalaComToken, lembrarContaDoMeet, meetConfigurado, urlDeAutorizacaoDoMeet,
+} from '@/lib/google-meet';
 
 /**
  * Abre numa aba nova ao clicar na câmera da conversa e faz tudo sozinha:
@@ -20,9 +22,10 @@ export default function NovaChamada() {
 
   useEffect(() => {
     const retorno = `${window.location.origin}/chamada/nova`;
-    const ir = (pedido: Pedido, prompt: 'none' | 'consent' | 'select_account') => {
+    const conta = contaDoMeetLembrada();
+    const ir = (pedido: Pedido, silencioso: boolean) => {
       try { sessionStorage.setItem(CHAVE, JSON.stringify(pedido)); } catch { /* segue sem guardar */ }
-      window.location.replace(urlDeAutorizacaoDoMeet(retorno, pedido.estado, prompt));
+      window.location.replace(urlDeAutorizacaoDoMeet(retorno, pedido.estado, { silencioso, conta }));
     };
 
     if (!meetConfigurado) { setErro('O login com o Google ainda não foi configurado no Radar.'); return; }
@@ -32,7 +35,7 @@ export default function NovaChamada() {
     if (!volta.has('access_token') && !volta.has('error')) {
       const conversa = new URLSearchParams(window.location.search).get('conversa') ?? '';
       if (!/^[\w-]{10,40}$/.test(conversa)) { setErro('Conversa não informada.'); return; }
-      ir({ estado: crypto.randomUUID(), conversa, tentativa: 0 }, 'none');
+      ir({ estado: crypto.randomUUID(), conversa, tentativa: 0 }, true);
       return;
     }
 
@@ -43,9 +46,10 @@ export default function NovaChamada() {
     if (!pedido || pedido.estado !== volta.get('state')) { setErro('Pedido de chamada inválido. Feche esta aba e tente de novo pela conversa.'); return; }
     const falha = volta.get('error');
     if (falha) {
-      // Primeira vez (ou mais de uma conta Google no navegador): mostra a tela do Google uma vez.
+      // Não deu em silêncio (primeira vez, ou o Google quer confirmar a conta):
+      // tenta uma vez deixando o Google mostrar só o mínimo necessário.
       if (pedido.tentativa === 0 && /interaction_required|consent_required|login_required|account_selection_required/.test(falha)) {
-        ir({ ...pedido, estado: crypto.randomUUID(), tentativa: 1 }, falha === 'consent_required' || falha === 'interaction_required' ? 'consent' : 'select_account');
+        ir({ ...pedido, estado: crypto.randomUUID(), tentativa: 1 }, false);
         return;
       }
       setErro(falha === 'access_denied'
@@ -58,7 +62,10 @@ export default function NovaChamada() {
     (async () => {
       try {
         setEtapa('Criando a sala no Google Meet…');
+        // Lembra a conta (em paralelo): da próxima vez o Google passa direto, sem perguntar.
+        const lembrar = lembrarContaDoMeet(acesso).catch(() => {});
         const url = await criarSalaComToken(acesso);
+        await lembrar;
         setEtapa('Avisando a conversa…');
         const res = await fetch(`/api/chat/conversas/${pedido!.conversa}/mensagens`, {
           method: 'POST',
