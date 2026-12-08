@@ -35,6 +35,63 @@ import { guardar, lerGuardado } from '@/lib/guardado-local';
 /** Onde a árvore de pastas fica guardada no navegador (ver /api/documentos/pastas). */
 const CHAVE_ARVORE = 'documentos:arvore';
 
+type DadosArvore = {
+  modo: ModoDocumentos;
+  pastas: PastaUI[];
+  avulsos: DocumentoUI[];
+  armazenamento: { bytes: number; arquivos: number } | null;
+  compartilhadosComigo: number;
+  podeEditarAlgo: boolean;
+};
+type ArvoreGuardada = { usuario: string; etag: string | null; marca: unknown; dados: DadosArvore };
+type Mudancas = {
+  pastas: Omit<PastaUI, 'arquivos' | 'compartilhadaCom' | 'editavel' | 'raiz' | 'passagem'>[];
+  ids: string[] | null;
+  contagens: [string, number][] | null;
+  compartilhadas: [string, number][] | null;
+  armazenamento?: { bytes: number; arquivos: number };
+  compartilhadosComigo: number;
+};
+
+const paraBase64Url = (t: string) =>
+  btoa(String.fromCharCode(...new TextEncoder().encode(t))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+
+/** Aplica sobre a cópia guardada só o que mudou (modo completo). */
+function aplicarMudancas(antes: DadosArvore, m: Mudancas): DadosArvore {
+  const porId = new Map(antes.pastas.map((p) => [p.id, p]));
+  if (m.ids) {
+    const existem = new Set(m.ids);
+    for (const id of [...porId.keys()]) if (!existem.has(id)) porId.delete(id);
+  }
+  for (const p of m.pastas) {
+    const velha = porId.get(p.id);
+    porId.set(p.id, {
+      ...p,
+      arquivos: velha?.arquivos ?? 0,
+      compartilhadaCom: velha?.compartilhadaCom ?? 0,
+      editavel: true,
+      raiz: false,
+      passagem: false,
+    });
+  }
+  let pastas = [...porId.values()];
+  if (m.contagens) {
+    const n = new Map(m.contagens);
+    pastas = pastas.map((p) => ({ ...p, arquivos: n.get(p.id) ?? 0 }));
+  }
+  if (m.compartilhadas) {
+    const n = new Map(m.compartilhadas);
+    pastas = pastas.map((p) => ({ ...p, compartilhadaCom: n.get(p.id) ?? 0 }));
+  }
+  pastas.sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR', { numeric: true }));
+  return {
+    ...antes,
+    pastas,
+    armazenamento: m.armazenamento ?? antes.armazenamento,
+    compartilhadosComigo: m.compartilhadosComigo,
+  };
+}
+
 type Aba = 'pastas' | 'recentes' | 'compartilhados' | 'permissoes';
 
 /** O que a pessoa pode fazer em cada pasta ou arquivo. Ver `pode` na tela. */
@@ -105,26 +162,40 @@ export function TelaArquivos({ notificar, sessaoId }: { notificar: Notificar; se
   /* ── Carregamento ─────────────────────────────────────────────────────── */
 
   const carregarPastas = useCallback(async () => {
-    // A árvore inteira tem ~4 MB: fica guardada no navegador e só é baixada de
-    // novo quando algo mudou (o servidor responde 304 se a versão é a mesma).
-    const guardada = await lerGuardado<{ etag: string; dados: unknown }>(CHAVE_ARVORE);
-    const res = await fetch('/api/documentos/pastas', {
+    /*
+     * A árvore inteira tem ~3 MB saindo do banco. Fica guardada no navegador:
+     * quem vê a área toda manda a marca da cópia e recebe só o que mudou;
+     * quem vê só o compartilhado (árvore pequena) recebe 304 se nada mudou.
+     */
+    const guardada = await lerGuardado<ArvoreGuardada>(CHAVE_ARVORE);
+    const minha = guardada && guardada.usuario === (sessaoId ?? '') ? guardada : null;
+    const desde = minha?.marca ? `?desde=${paraBase64Url(JSON.stringify(minha.marca))}` : '';
+    const res = await fetch(`/api/documentos/pastas${desde}`, {
       cache: 'no-store',
-      headers: guardada ? { 'if-none-match': guardada.etag } : {},
-    });
+      headers: minha?.etag ? { 'if-none-match': minha.etag } : {},
+    }).catch(() => null);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    let dados: any;
-    if (res.status === 304 && guardada) {
-      dados = guardada.dados;
-    } else {
-      dados = await res.json().catch(() => null);
-      const etag = res.headers.get('etag');
-      if (res.ok && dados && etag) void guardar(CHAVE_ARVORE, { etag, dados });
-    }
-    if ((!res.ok && res.status !== 304) || !dados) {
-      notificar(dados?.erro ?? 'Não foi possível carregar as pastas.', 'erro');
+    let resposta: any = null;
+    if (res?.status === 304 && minha) resposta = minha.dados;
+    else if (res) resposta = await res.json().catch(() => null);
+    if (!res || (!res.ok && res.status !== 304) || !resposta) {
+      notificar(resposta?.erro ?? 'Não foi possível carregar as pastas.', 'erro');
       setPastas((p) => p ?? []);
       return;
+    }
+    let dados: DadosArvore = resposta;
+    if (resposta.tipo === 'igual' && minha) {
+      dados = { ...minha.dados, compartilhadosComigo: resposta.compartilhadosComigo };
+    } else if (resposta.tipo === 'mudancas' && minha) {
+      dados = aplicarMudancas(minha.dados, resposta);
+    }
+    if (res.status !== 304) {
+      void guardar(CHAVE_ARVORE, {
+        usuario: sessaoId ?? '',
+        etag: res.headers.get('etag'),
+        marca: resposta.marca ?? (resposta.tipo === 'igual' ? minha?.marca : null) ?? null,
+        dados,
+      } satisfies ArvoreGuardada);
     }
     setModo(dados.modo);
     setPastas(dados.pastas);
@@ -132,7 +203,7 @@ export function TelaArquivos({ notificar, sessaoId }: { notificar: Notificar; se
     setArmazenamento(dados.armazenamento);
     setQtdComigo(dados.compartilhadosComigo ?? 0);
     setPodeEditarAlgo(Boolean(dados.podeEditarAlgo));
-  }, [notificar]);
+  }, [notificar, sessaoId]);
 
   const carregarDocumentos = useCallback(async () => {
     if (aba === 'compartilhados') { setDocumentos([]); return; }

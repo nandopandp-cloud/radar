@@ -348,21 +348,71 @@ export async function limparOrfaosDocumentos(): Promise<number> {
 }
 
 /**
- * Impressão digital da árvore de pastas: muda sempre que algo que a árvore
- * mostra muda (pastas criadas, renomeadas, movidas ou apagadas; arquivos
- * entrando, saindo ou trocando de pasta; tamanho total; compartilhamentos e
- * o nível de cada um). O modo da pessoa (gestor ou não) entra à parte, no ETag.
- * Custa poucos bytes para sair do banco — a árvore inteira são ~4 MB —, então
- * quem já tem a árvore no navegador recebe só "não mudou" (304).
+ * Marca da árvore de pastas: muda sempre que algo que a árvore mostra muda
+ * (pastas criadas, renomeadas, movidas ou apagadas; arquivos entrando, saindo
+ * ou trocando de pasta; tamanho total; compartilhamentos e o nível de cada um).
+ * Custa poucos bytes para sair do banco — a árvore inteira são ~3 MB —, e
+ * serve para mandar só o que mudou (ver /api/documentos/pastas).
  */
-export async function impressaoDaArvore(): Promise<string> {
-  const [linha] = await prisma.$queryRaw<{ p: string; d: string; c: string }[]>`
+export type MarcaArvore = {
+  /** Última alteração de pasta (ISO, ms) e quantas pastas existem. */
+  t: string; n: number; p: string;
+  /** Arquivos: quantos, tamanho total e em quais pastas (hash). */
+  d: string;
+  /** Compartilhamentos. */
+  c: string;
+};
+
+export async function marcaDaArvore(): Promise<MarcaArvore> {
+  const [l] = await prisma.$queryRaw<{ t: Date | null; n: number; p: string; d: string; c: string }[]>`
     SELECT
-      (SELECT count(*) || ':' || coalesce(max("atualizadoEm")::text, '') || ':' || coalesce(sum(hashtext(coalesce("paiId", ''))), 0)
-         FROM "Pasta") AS p,
+      (SELECT max("atualizadoEm") FROM "Pasta") AS t,
+      (SELECT count(*)::int FROM "Pasta") AS n,
+      (SELECT coalesce(sum(hashtext(coalesce("paiId", ''))), 0)::text FROM "Pasta") AS p,
       (SELECT count(*) || ':' || coalesce(sum("tamanho"), 0) || ':' || coalesce(sum(hashtext("pastaId")), 0)
          FROM "Documento") AS d,
       (SELECT count(*) || ':' || coalesce(max("criadoEm")::text, '') || ':' || coalesce(sum(hashtext(coalesce("pastaId", '') || coalesce("documentoId", '') || "usuarioId" || "nivel")), 0)
          FROM "Compartilhamento") AS c`;
-  return `${linha.p}|${linha.d}|${linha.c}`;
+  return { t: l.t ? l.t.toISOString() : '', n: l.n, p: l.p, d: l.d, c: l.c };
+}
+
+const CAMPOS_PASTA = {
+  id: true, nome: true, paiId: true, cor: true, emoji: true, criadoPorNome: true,
+  criadoEm: true, atualizadoEm: true,
+} as const;
+
+/**
+ * O que mudou na árvore (modo completo) desde a marca que o navegador tem.
+ * Pastas: só as alteradas desde então (e a lista de ids, se alguma sumiu).
+ * Contagens de arquivos e de compartilhamentos: inteiras, mas só se mudaram.
+ */
+export async function mudancasNaArvore(desde: MarcaArvore, agora: MarcaArvore) {
+  const alteradas = desde.t
+    ? await prisma.pasta.findMany({ where: { atualizadoEm: { gte: new Date(desde.t) } }, select: CAMPOS_PASTA })
+    : [];
+  const novas = desde.t ? alteradas.filter((x) => x.criadoEm >= new Date(desde.t)).length : 0;
+  // Sumiu pasta (apagada, ou levada junto com a pasta de cima): manda os ids que existem.
+  const ids = agora.n !== desde.n + novas
+    ? (await prisma.pasta.findMany({ select: { id: true } })).map((x) => x.id)
+    : null;
+  const [contagens, compartilhadas] = await Promise.all([
+    agora.d !== desde.d
+      ? prisma.documento.groupBy({ by: ['pastaId'], _count: { _all: true } })
+      : Promise.resolve(null),
+    agora.c !== desde.c
+      ? prisma.compartilhamento.groupBy({ by: ['pastaId'], where: { pastaId: { not: null } }, _count: { _all: true } })
+      : Promise.resolve(null),
+  ]);
+  return {
+    pastas: alteradas.map((x) => ({
+      ...x,
+      criadoEm: x.criadoEm.toISOString(),
+      atualizadoEm: x.atualizadoEm.toISOString(),
+    })),
+    ids,
+    contagens: contagens ? contagens.map((c) => [c.pastaId, c._count._all] as [string, number]) : null,
+    compartilhadas: compartilhadas
+      ? compartilhadas.map((c) => [c.pastaId!, c._count._all] as [string, number])
+      : null,
+  };
 }

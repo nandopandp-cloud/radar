@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { mesmoNome, validarNomePasta } from '@/lib/documentos';
 import {
-  acessoADocumentos, impressaoDaArvore, listarPastas, negado, nomeOcupado, paraUI, podeEditarDentro, SELECT_DOCUMENTO,
+  acessoADocumentos, listarPastas, marcaDaArvore, type MarcaArvore, mudancasNaArvore, negado, nomeOcupado, paraUI, podeEditarDentro, SELECT_DOCUMENTO,
 } from '@/lib/documentos-servidor';
 
 export const dynamic = 'force-dynamic';
@@ -17,17 +17,16 @@ export const dynamic = 'force-dynamic';
 export async function GET(req: Request) {
   const check = await acessoADocumentos();
   if ('erro' in check) return NextResponse.json({ erro: check.erro }, { status: check.codigo });
-
-  // A árvore só sai do banco de novo se algo mudou: o navegador guarda a última
-  // e pergunta com If-None-Match; sem mudança, a resposta é um 304 vazio.
-  const versao = createHash('sha1')
-    .update(`${check.modo}|${check.sessao.sub}|${await impressaoDaArvore()}`)
-    .digest('base64url');
-  const etag = `W/"${versao}"`;
-  const cabecalhos = { etag, 'cache-control': 'private, no-cache' };
-  if (req.headers.get('if-none-match') === etag) return new NextResponse(null, { status: 304, headers: cabecalhos });
+  const marca = await marcaDaArvore();
+  const cabecalhos = { 'cache-control': 'private, no-store' };
 
   if (check.escopo) {
+    // Modo compartilhado (árvore pequena): inteira, ou 304 se nada mudou.
+    const versao = createHash('sha1')
+      .update(`${check.modo}|${check.sessao.sub}|${JSON.stringify(marca)}`)
+      .digest('base64url');
+    const etag = `W/"${versao}"`;
+    if (req.headers.get('if-none-match') === etag) return new NextResponse(null, { status: 304, headers: { ...cabecalhos, etag } });
     const escopo = check.escopo;
     const [pastas, avulsos] = await Promise.all([
       listarPastas(escopo),
@@ -44,15 +43,40 @@ export async function GET(req: Request) {
       armazenamento: null,
       compartilhadosComigo: escopo.topo.size + escopo.documentos.size,
       podeEditarAlgo: escopo.editaveis.size > 0,
+    }, { headers: { ...cabecalhos, etag } });
+  }
+
+  /*
+   * Modo completo: a árvore inteira são ~3 MB saindo do banco. Quem já tem uma
+   * cópia manda a marca dela (?desde=) e recebe só o que mudou — pastas
+   * alteradas, ids se alguma sumiu, e contagens só se mudaram.
+   */
+  const compartilhadosComigo = await prisma.compartilhamento.count({ where: { usuarioId: check.sessao.sub } });
+  const desde = lerMarca(new URL(req.url).searchParams.get('desde'));
+  if (desde) {
+    const mesma = desde.t === marca.t && desde.n === marca.n && desde.p === marca.p && desde.d === marca.d && desde.c === marca.c;
+    if (mesma) return NextResponse.json({ tipo: 'igual', compartilhadosComigo }, { headers: cabecalhos });
+    const [mudancas, total] = await Promise.all([
+      mudancasNaArvore(desde, marca),
+      desde.d !== marca.d ? prisma.documento.aggregate({ _sum: { tamanho: true }, _count: { _all: true } }) : null,
+    ]);
+    return NextResponse.json({
+      tipo: 'mudancas',
+      marca,
+      modo: check.modo,
+      ...mudancas,
+      armazenamento: total ? { bytes: total._sum.tamanho ?? 0, arquivos: total._count._all } : undefined,
+      compartilhadosComigo,
     }, { headers: cabecalhos });
   }
 
-  const [pastas, total, compartilhadosComigo] = await Promise.all([
+  const [pastas, total] = await Promise.all([
     listarPastas(),
     prisma.documento.aggregate({ _sum: { tamanho: true }, _count: { _all: true } }),
-    prisma.compartilhamento.count({ where: { usuarioId: check.sessao.sub } }),
   ]);
   return NextResponse.json({
+    tipo: 'inteira',
+    marca,
     modo: check.modo,
     pastas,
     avulsos: [],
@@ -61,6 +85,20 @@ export async function GET(req: Request) {
     compartilhadosComigo,
     podeEditarAlgo: true,
   }, { headers: cabecalhos });
+}
+
+/** A marca que o navegador mandou (base64url de JSON); null se não veio ou não serve. */
+function lerMarca(v: string | null): MarcaArvore | null {
+  if (!v || v.length > 2000) return null;
+  try {
+    const m = JSON.parse(Buffer.from(v, 'base64url').toString('utf8'));
+    if (typeof m?.t !== 'string' || typeof m?.n !== 'number' || typeof m?.p !== 'string'
+      || typeof m?.d !== 'string' || typeof m?.c !== 'string') return null;
+    if (m.t && Number.isNaN(Date.parse(m.t))) return null;
+    return m as MarcaArvore;
+  } catch {
+    return null;
+  }
 }
 
 export async function POST(req: Request) {
