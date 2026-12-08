@@ -10,6 +10,7 @@ import { Avatar } from '@/components/Avatar';
 import { RodapeCreditos } from '@/components/RodapeCreditos';
 import { useChat } from '@/components/chat/ProvedorChat';
 import { ComStatus } from '@/components/chat/StatusChat';
+import { apagarGuardados } from '@/lib/guardado-local';
 import type { SessaoUI } from '@/lib/tipos';
 
 export type Aba =
@@ -214,6 +215,7 @@ export function Casca({
             title={recolhida ? 'Sair' : undefined}
             onClick={async () => {
               await fetch('/api/auth/logout', { method: 'POST' });
+              await apagarGuardados();
               window.location.href = '/login';
             }}
           >

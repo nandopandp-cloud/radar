@@ -30,6 +30,10 @@ import {
   montarEnvio, seletorConfigurado,
 } from '@/lib/google-drive';
 import { LogoDrive } from '@/components/LogoDrive';
+import { guardar, lerGuardado } from '@/lib/guardado-local';
+
+/** Onde a árvore de pastas fica guardada no navegador (ver /api/documentos/pastas). */
+const CHAVE_ARVORE = 'documentos:arvore';
 
 type Aba = 'pastas' | 'recentes' | 'compartilhados' | 'permissoes';
 
@@ -101,9 +105,23 @@ export function TelaArquivos({ notificar, sessaoId }: { notificar: Notificar; se
   /* ── Carregamento ─────────────────────────────────────────────────────── */
 
   const carregarPastas = useCallback(async () => {
-    const res = await fetch('/api/documentos/pastas');
-    const dados = await res.json().catch(() => null);
-    if (!res.ok || !dados) {
+    // A árvore inteira tem ~4 MB: fica guardada no navegador e só é baixada de
+    // novo quando algo mudou (o servidor responde 304 se a versão é a mesma).
+    const guardada = await lerGuardado<{ etag: string; dados: unknown }>(CHAVE_ARVORE);
+    const res = await fetch('/api/documentos/pastas', {
+      cache: 'no-store',
+      headers: guardada ? { 'if-none-match': guardada.etag } : {},
+    });
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    let dados: any;
+    if (res.status === 304 && guardada) {
+      dados = guardada.dados;
+    } else {
+      dados = await res.json().catch(() => null);
+      const etag = res.headers.get('etag');
+      if (res.ok && dados && etag) void guardar(CHAVE_ARVORE, { etag, dados });
+    }
+    if ((!res.ok && res.status !== 304) || !dados) {
       notificar(dados?.erro ?? 'Não foi possível carregar as pastas.', 'erro');
       setPastas((p) => p ?? []);
       return;

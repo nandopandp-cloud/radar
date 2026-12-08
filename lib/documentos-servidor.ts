@@ -346,3 +346,23 @@ export async function limparOrfaosDocumentos(): Promise<number> {
   await apagarSeSemUso(orfas);
   return orfas.length;
 }
+
+/**
+ * Impressão digital da árvore de pastas: muda sempre que algo que a árvore
+ * mostra muda (pastas criadas, renomeadas, movidas ou apagadas; arquivos
+ * entrando, saindo ou trocando de pasta; tamanho total; compartilhamentos e
+ * o nível de cada um). O modo da pessoa (gestor ou não) entra à parte, no ETag.
+ * Custa poucos bytes para sair do banco — a árvore inteira são ~4 MB —, então
+ * quem já tem a árvore no navegador recebe só "não mudou" (304).
+ */
+export async function impressaoDaArvore(): Promise<string> {
+  const [linha] = await prisma.$queryRaw<{ p: string; d: string; c: string }[]>`
+    SELECT
+      (SELECT count(*) || ':' || coalesce(max("atualizadoEm")::text, '') || ':' || coalesce(sum(hashtext(coalesce("paiId", ''))), 0)
+         FROM "Pasta") AS p,
+      (SELECT count(*) || ':' || coalesce(sum("tamanho"), 0) || ':' || coalesce(sum(hashtext("pastaId")), 0)
+         FROM "Documento") AS d,
+      (SELECT count(*) || ':' || coalesce(max("criadoEm")::text, '') || ':' || coalesce(sum(hashtext(coalesce("pastaId", '') || coalesce("documentoId", '') || "usuarioId" || "nivel")), 0)
+         FROM "Compartilhamento") AS c`;
+  return `${linha.p}|${linha.d}|${linha.c}`;
+}

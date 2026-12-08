@@ -1,8 +1,9 @@
+import { createHash } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { mesmoNome, validarNomePasta } from '@/lib/documentos';
 import {
-  acessoADocumentos, listarPastas, negado, nomeOcupado, paraUI, podeEditarDentro, SELECT_DOCUMENTO,
+  acessoADocumentos, impressaoDaArvore, listarPastas, negado, nomeOcupado, paraUI, podeEditarDentro, SELECT_DOCUMENTO,
 } from '@/lib/documentos-servidor';
 
 export const dynamic = 'force-dynamic';
@@ -13,9 +14,18 @@ export const dynamic = 'force-dynamic';
  * compartilhado, só o que foi compartilhado — pastas com o que há abaixo
  * delas e, em `avulsos`, arquivos compartilhados um a um.
  */
-export async function GET() {
+export async function GET(req: Request) {
   const check = await acessoADocumentos();
   if ('erro' in check) return NextResponse.json({ erro: check.erro }, { status: check.codigo });
+
+  // A árvore só sai do banco de novo se algo mudou: o navegador guarda a última
+  // e pergunta com If-None-Match; sem mudança, a resposta é um 304 vazio.
+  const versao = createHash('sha1')
+    .update(`${check.modo}|${check.sessao.sub}|${await impressaoDaArvore()}`)
+    .digest('base64url');
+  const etag = `W/"${versao}"`;
+  const cabecalhos = { etag, 'cache-control': 'private, no-cache' };
+  if (req.headers.get('if-none-match') === etag) return new NextResponse(null, { status: 304, headers: cabecalhos });
 
   if (check.escopo) {
     const escopo = check.escopo;
@@ -34,7 +44,7 @@ export async function GET() {
       armazenamento: null,
       compartilhadosComigo: escopo.topo.size + escopo.documentos.size,
       podeEditarAlgo: escopo.editaveis.size > 0,
-    });
+    }, { headers: cabecalhos });
   }
 
   const [pastas, total, compartilhadosComigo] = await Promise.all([
@@ -50,7 +60,7 @@ export async function GET() {
     // Quantos itens a aba "Compartilhados comigo" tem; zero esconde a aba.
     compartilhadosComigo,
     podeEditarAlgo: true,
-  });
+  }, { headers: cabecalhos });
 }
 
 export async function POST(req: Request) {
