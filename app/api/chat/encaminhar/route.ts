@@ -5,7 +5,7 @@ import {
   participacao, registrarNaConversa, SELECAO_MENSAGEM, sessaoDoChat,
 } from '@/lib/chat-servidor';
 import {
-  EVENTO_MENSAGEM, gifValido, MAXIMO_DESTINOS_ENCAMINHAR, MAXIMO_MENSAGENS_ENCAMINHAR, type MensagemUI,
+  chamadaValida, EVENTO_MENSAGEM, gifValido, MAXIMO_DESTINOS_ENCAMINHAR, MAXIMO_MENSAGENS_ENCAMINHAR, type MensagemUI,
 } from '@/lib/chat';
 
 export const dynamic = 'force-dynamic';
@@ -45,7 +45,7 @@ export async function POST(req: Request) {
     orderBy: { criadaEm: 'asc' },
     select: {
       id: true, conversaId: true, tipo: true, apagadaEm: true, texto: true,
-      arquivoChave: true, arquivoNome: true, arquivoTipo: true, arquivoTamanho: true, audioDuracao: true, gif: true,
+      arquivoChave: true, arquivoNome: true, arquivoTipo: true, arquivoTamanho: true, audioDuracao: true, gif: true, chamada: true,
     },
   });
   // Só encaminha o que a pessoa enxerga; mensagem de sistema ou apagada fica de fora.
@@ -98,6 +98,7 @@ export async function POST(req: Request) {
             texto: original.texto,
             encaminhada: true,
             ...(gifValido(original.gif) ? { gif: gifValido(original.gif)! } : {}),
+            ...(chamadaValida(original.chamada) ? { chamada: chamadaValida(original.chamada)! } : {}),
             ...(chave ? {
               arquivoChave: chave,
               arquivoNome: original.arquivoNome,

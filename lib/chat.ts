@@ -88,6 +88,8 @@ export type MensagemUI = {
   apagada: boolean;
   /** Nulo em mensagem só de texto (e depois de apagada). */
   arquivo: ArquivoChat | null;
+  /** Chamada de vídeo (Google Meet) iniciada por quem mandou; o texto fica vazio. */
+  chamada?: ChamadaChat | null;
   /** GIF escolhido na busca (GIPHY); o texto fica vazio. */
   gif?: GifChat | null;
   /** Veio de outra conversa pelo "Encaminhar". */
@@ -189,7 +191,7 @@ export function previaDaMensagem(m: MensagemUI | null, meuId: string, grupo: boo
   if (!m) return 'Nenhuma mensagem ainda';
   if (m.apagada) return 'Mensagem apagada';
   const texto = semFormatacao(m.texto).replace(/\s+/g, ' ').trim()
-    || (m.gif ? 'GIF' : m.arquivo ? descricaoDoArquivo(m.arquivo) : '');
+    || (m.chamada ? '📹 Chamada de vídeo' : m.gif ? 'GIF' : m.arquivo ? descricaoDoArquivo(m.arquivo) : '');
   if (m.tipo === 'SISTEMA') return texto;
   if (m.autorId === meuId) return `Você: ${texto}`;
   return grupo && m.autorNome ? `${m.autorNome.split(' ')[0]}: ${texto}` : texto;
@@ -225,6 +227,17 @@ export function descricaoDoArquivo(a: ArquivoChat): string {
 /** Um GIF do GIPHY: o endereço da animação e o tamanho, para reservar o espaço. */
 export type GifChat = { id: string; url: string; largura: number; altura: number; titulo: string };
 
+/** Uma sala do Google Meet: o endereço e o código (abc-mnop-xyz). */
+export type ChamadaChat = { url: string; codigo: string };
+
+/** Só salas do Google Meet viram chamada (nada de link de qualquer lugar). */
+export function chamadaValida(v: unknown): ChamadaChat | null {
+  if (!v || typeof v !== 'object') return null;
+  const url = typeof (v as { url?: unknown }).url === 'string' ? (v as { url: string }).url : '';
+  const m = /^https:\/\/meet\.google\.com\/([a-z]{3}-[a-z]{4}-[a-z]{3})$/.exec(url);
+  return m ? { url, codigo: m[1] } : null;
+}
+
 /** Só GIFs servidos pelo GIPHY entram numa mensagem (nada de imagem de qualquer lugar). */
 export function gifValido(v: unknown): GifChat | null {
   if (!v || typeof v !== 'object') return null;
@@ -243,7 +256,7 @@ export function gifValido(v: unknown): GifChat | null {
 /** A citação de uma mensagem que está na tela — para mostrar a resposta antes de o servidor confirmar. */
 export function citacaoDe(m: MensagemUI): CitacaoUI {
   const texto = semFormatacao(m.texto).replace(/\s+/g, ' ').trim();
-  const trecho = texto || (m.gif ? 'GIF' : m.arquivo ? descricaoDoArquivo(m.arquivo) : '');
+  const trecho = texto || (m.chamada ? 'Chamada de vídeo' : m.gif ? 'GIF' : m.arquivo ? descricaoDoArquivo(m.arquivo) : '');
   return {
     id: m.id,
     autorId: m.autorId,

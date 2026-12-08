@@ -9,7 +9,7 @@ import { limparNome, limparTipo, TAMANHO_MAXIMO, TAMANHO_MAXIMO_TEXTO } from '@/
 import { apagarDoBucket, copiarNoBucket, listarNoBucket, tamanhoNoBucket } from '@/lib/r2';
 import {
   canalDoUsuario, DURACAO_MAXIMA_AUDIO, EVENTO_CONVERSA, EVENTO_MENSAGEM,
-  chaveDireta, type CitacaoUI, gifValido, type ConversaUI, descricaoDoArquivo, type MensagemUI, type ReacaoUI,
+  chamadaValida, chaveDireta, type CitacaoUI, gifValido, type ConversaUI, descricaoDoArquivo, type MensagemUI, type ReacaoUI,
 } from '@/lib/chat';
 
 /* ── Quem usa o chat ───────────────────────────────────────────────────── */
@@ -78,12 +78,13 @@ export const SELECAO_MENSAGEM = {
   arquivoTamanho: true,
   audioDuracao: true,
   gif: true,
+  chamada: true,
   encaminhada: true,
   autor: { select: { nome: true } },
   respostaA: {
     select: {
       id: true, autorId: true, texto: true, apagadaEm: true, arquivoNome: true, arquivoTipo: true,
-      arquivoTamanho: true, audioDuracao: true, gif: true, autor: { select: { nome: true } },
+      arquivoTamanho: true, audioDuracao: true, gif: true, chamada: true, autor: { select: { nome: true } },
     },
   },
   reacoes: {
@@ -114,6 +115,7 @@ export function mensagemUI(m: MensagemBanco): MensagemUI {
       }
       : null,
     gif: m.apagadaEm ? null : gifValido(m.gif),
+    chamada: m.apagadaEm ? null : chamadaValida(m.chamada),
     encaminhada: m.encaminhada,
     reacoes: m.apagadaEm ? [] : agruparReacoes(m.reacoes),
     resposta: m.respostaA && !m.apagadaEm ? citacao(m.respostaA) : null,
@@ -128,7 +130,7 @@ function citacao(r: NonNullable<MensagemBanco['respostaA']>): CitacaoUI {
   let trecho = '';
   if (!apagada) {
     const texto = semFormatacao(r.texto).replace(/\s+/g, ' ').trim();
-    trecho = texto || (r.gif ? 'GIF' : r.arquivoNome
+    trecho = texto || (r.chamada ? 'Chamada de vídeo' : r.gif ? 'GIF' : r.arquivoNome
       ? descricaoDoArquivo({ nome: r.arquivoNome, tipo: r.arquivoTipo ?? '', tamanho: r.arquivoTamanho ?? 0, duracao: r.audioDuracao })
       : '');
     if (trecho.length > TAMANHO_TRECHO) trecho = `${trecho.slice(0, TAMANHO_TRECHO - 1)}…`;

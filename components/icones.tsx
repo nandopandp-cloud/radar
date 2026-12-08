@@ -494,6 +494,14 @@ export const IconeEnviar = ({ size = 19, className }: P) => (
   </svg>
 );
 
+/** Câmera de vídeo — iniciar chamada (Google Meet). */
+export const IconeVideo = ({ size = 19, className }: P) => (
+  <svg {...base(size)} className={className}>
+    <rect x="3" y="6.5" width="12.5" height="11" rx="2.5" />
+    <path d="m15.5 10.5 4.6-2.7a.6.6 0 0 1 .9.5v7.4a.6.6 0 0 1-.9.5l-4.6-2.7z" />
+  </svg>
+);
+
 /** Janela descendo para a fila de baixo — encaixar de volta a janela solta do chat. */
 export const IconeEncaixar = ({ size = 19, className }: P) => (
   <svg {...base(size)} className={className}>

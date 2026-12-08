@@ -83,7 +83,7 @@ declare global {
 }
 
 const scripts = new Map<string, Promise<void>>();
-function carregarScript(src: string): Promise<void> {
+export function carregarScript(src: string): Promise<void> {
   if (!scripts.has(src)) {
     scripts.set(src, new Promise((ok, erro) => {
       const tag = document.createElement('script');

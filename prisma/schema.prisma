@@ -617,6 +617,8 @@ model Mensagem {
   reacoes        ReacaoMensagem[]
   /// GIF do GIPHY ({ id, url, largura, altura, titulo }); o texto fica vazio.
   gif            Json?
+  /// Chamada de vídeo do Google Meet ({ url, codigo }); o balão mostra o cartão "Entrar".
+  chamada        Json?
   /// Encaminhada de outra conversa: o balão mostra "Encaminhada".
   encaminhada    Boolean    @default(false)
   /// Resposta a outra mensagem da mesma conversa (o balão mostra o trecho citado).

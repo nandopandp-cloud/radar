@@ -4,7 +4,7 @@ import {
   avisar, confirmarArquivoChat, CONVERSA_NAO_ENCONTRADA, idsDosParticipantes, mensagemUI, negado,
   participacao, SELECAO_MENSAGEM, sessaoDoChat, type ArquivoConfirmado,
 } from '@/lib/chat-servidor';
-import { EVENTO_MENSAGEM, gifValido, limparTexto, MENSAGENS_POR_PAGINA, TAMANHO_MAXIMO_MENSAGEM } from '@/lib/chat';
+import { chamadaValida, EVENTO_MENSAGEM, gifValido, limparTexto, MENSAGENS_POR_PAGINA, TAMANHO_MAXIMO_MENSAGEM } from '@/lib/chat';
 
 export const dynamic = 'force-dynamic';
 
@@ -68,7 +68,9 @@ export async function POST(req: Request, { params }: Ctx) {
   const gif = corpo?.gif ? gifValido(corpo.gif) : null;
   if (corpo?.gif && !gif) return NextResponse.json({ erro: 'GIF inválido.' }, { status: 400 });
   if (gif && comArquivo) return NextResponse.json({ erro: 'Mande o GIF numa mensagem separada.' }, { status: 400 });
-  if (!texto && !comArquivo && !gif) return NextResponse.json({ erro: 'Escreva algo antes de enviar.' }, { status: 400 });
+  const chamada = corpo?.chamada ? chamadaValida(corpo.chamada) : null;
+  if (corpo?.chamada && !chamada) return NextResponse.json({ erro: 'Link de chamada inválido.' }, { status: 400 });
+  if (!texto && !comArquivo && !gif && !chamada) return NextResponse.json({ erro: 'Escreva algo antes de enviar.' }, { status: 400 });
   if (texto.length > TAMANHO_MAXIMO_MENSAGEM) {
     return NextResponse.json({ erro: `A mensagem pode ter no máximo ${TAMANHO_MAXIMO_MENSAGEM} caracteres.` }, { status: 400 });
   }
@@ -111,9 +113,10 @@ export async function POST(req: Request, { params }: Ctx) {
     data: {
       conversaId: id,
       autorId: check.sessao.sub,
-      texto: gif ? '' : texto,
+      texto: gif || chamada ? '' : texto,
       respostaAId,
       ...(gif ? { gif } : {}),
+      ...(chamada ? { chamada } : {}),
       ...(arquivo ? {
         arquivoChave: arquivo.chave,
         arquivoNome: arquivo.nome,

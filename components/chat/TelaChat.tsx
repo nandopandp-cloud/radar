@@ -5,7 +5,7 @@ import { Avatar } from '@/components/Avatar';
 import { useDialogo } from '@/components/Dialogo';
 import { MenuAcoes } from '@/components/MenuAcoes';
 import {
-  IconeBalao, IconeBusca, IconeClipe, IconeEquipe, IconeEncaminhar, IconeMandar, IconeResponder, IconeEsquerda, IconeLapis, IconeLixeira,
+  IconeBalao, IconeBusca, IconeClipe, IconeEquipe, IconeEncaminhar, IconeMandar, IconeResponder, IconeVideo, IconeEsquerda, IconeLapis, IconeLixeira,
   IconeAspas, IconeEmoji, IconeLink, IconeListaNumeros, IconeListaPontos, IconeMais, IconeMicrofone, IconeUsuarioMais, IconeX,
 } from '@/components/icones';
 import { ReacoesMensagem } from '@/components/chat/ReacoesMensagem';
@@ -13,6 +13,7 @@ import { SeletorEmoji } from '@/components/chat/SeletorEmoji';
 import { SeletorGif } from '@/components/chat/SeletorGif';
 import { TextoFormatado } from '@/components/chat/TextoFormatado';
 import { CORES_TEXTO } from '@/lib/formato';
+import { criarSalaDoMeet, meetAutorizado, meetConfigurado } from '@/lib/google-meet';
 import { EditorMensagem, type EditorHandle, type EstadoFormato } from '@/components/chat/EditorMensagem';
 import { VisualizadorImagem } from '@/components/chat/VisualizadorImagem';
 import { ComStatus, PontoStatus, SeletorStatus } from '@/components/chat/StatusChat';
@@ -741,6 +742,45 @@ export function Conversa({
     return true;
   }
 
+  /**
+   * Chamada de vídeo: cria uma sala no Google Meet com a conta Google de quem
+   * clicou, manda o cartão "Entrar" na conversa e abre o Meet numa aba nova.
+   */
+  const [criandoChamada, setCriandoChamada] = useState(false);
+  async function iniciarChamada() {
+    if (!meetConfigurado) { notificar('O login com o Google ainda não foi configurado no Radar.', 'erro'); return; }
+    // Já autorizado: a aba abre no próprio clique (senão o navegador a bloqueia).
+    // Na primeira vez, a janela é a do Google; depois é só clicar em "Entrar".
+    const aba = meetAutorizado() ? window.open('about:blank', '_blank') : null;
+    if (aba) aba.opener = null;
+    setCriandoChamada(true);
+    let url: string;
+    try {
+      url = await criarSalaDoMeet();
+    } catch (e) {
+      aba?.close();
+      notificar((e as Error).message, 'erro');
+      setCriandoChamada(false);
+      return;
+    }
+    if (aba) aba.location.href = url;
+    const res = await fetch(`/api/chat/conversas/${conversa.id}/mensagens`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ chamada: { url } }),
+    }).catch(() => null);
+    const dados = await res?.json().catch(() => null);
+    setCriandoChamada(false);
+    if (!res?.ok || !dados) {
+      notificar(dados?.erro ?? 'A chamada foi criada, mas o aviso não chegou à conversa. Mande o link manualmente.', 'erro');
+      return;
+    }
+    ajuste.current = { tipo: 'fim' };
+    juntar([dados]);
+    chat.registrarEnviada(dados);
+    if (!aba) notificar('Chamada criada. Clique em "Entrar" no cartão para abrir o Meet.', 'ok');
+  }
+
   /** Apaga a conversa só para mim: some da lista e o histórico até agora não volta. */
   async function apagarConversa() {
     const ok = await confirmar({
@@ -855,6 +895,17 @@ export function Conversa({
         {grupo && (
           <button className="btn btn-secundario btn-pequeno chat-detalhes" onClick={() => setDetalhes(true)} title="Detalhes do grupo">
             <IconeEquipe size={15} /> <span>Detalhes</span>
+          </button>
+        )}
+        {!bloqueada && (
+          <button
+            className="btn-icone chat-chamada-botao"
+            onClick={(e) => { e.stopPropagation(); void iniciarChamada(); }}
+            disabled={criandoChamada}
+            aria-label="Iniciar chamada de vídeo"
+            title="Iniciar chamada de vídeo (Google Meet)"
+          >
+            {criandoChamada ? <span className="chat-chamada-girando" aria-hidden /> : <IconeVideo size={18} />}
           </button>
         )}
         <span className="chat-mais-opcoes" onClick={(e) => e.stopPropagation()}>
@@ -1269,7 +1320,25 @@ function Balao({
           ) : (
             <>
               {m.arquivo && <ArquivoNaMensagem m={m} aoCarregarImagem={aoCarregarImagem} aoAbrirImagem={aoAbrirImagem} />}
-              {m.gif && (
+              {m.chamada && (
+              <div className="chat-chamada">
+                <span className="chat-chamada-icone"><IconeVideo size={20} /></span>
+                <span className="chat-chamada-texto">
+                  <span className="chat-chamada-titulo">Chamada de vídeo</span>
+                  <span className="chat-chamada-sub">Google Meet · {m.chamada.codigo}</span>
+                </span>
+                <a
+                  className="btn btn-pequeno chat-chamada-entrar"
+                  href={m.chamada.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  Entrar
+                </a>
+              </div>
+            )}
+            {m.gif && (
               <div className="chat-gif" style={{ aspectRatio: `${m.gif.largura} / ${m.gif.altura}` }}>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={m.gif.url} alt={m.gif.titulo || 'GIF'} loading="lazy" onLoad={(e) => aoCarregarImagem(e.currentTarget)} />

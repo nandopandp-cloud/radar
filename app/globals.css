@@ -4609,7 +4609,7 @@ a.chat-arq-nome:hover { text-decoration: underline !important; }
 
 /* ── Editor do campo de escrever (formatação à vista) ─────────────────── */
 .chat-editor {
-  position: relative; outline: none; cursor: text; white-space: pre-wrap; overflow-wrap: anywhere;
+  position: relative; outline: none; cursor: text; white-space: pre-wrap; overflow-wrap: anywhere; text-align: left;
   -webkit-user-modify: read-write;
 }
 .chat-editor.vazio::before {
@@ -4633,3 +4633,24 @@ a.chat-arq-nome:hover { text-decoration: underline !important; }
   content: ''; position: absolute; left: 50%; top: -2px; bottom: -2px; width: 2px; margin-left: -1px;
   background: #dc2626; transform: rotate(45deg);
 }
+
+/* ── Chamada de vídeo (Google Meet) ───────────────────────────────────── */
+.chat-chamada-botao { width: 32px; height: 32px; flex-shrink: 0; color: var(--tinta-media); }
+.chat-chamada-botao:hover { color: var(--marca); }
+.chat-chamada-girando {
+  width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--borda-forte); border-top-color: var(--marca);
+  animation: visualizador-girar .8s linear infinite;
+}
+.chat-chamada { display: flex; align-items: center; gap: 10px; min-width: 230px; padding: 4px 2px 2px; }
+.chat-chamada-icone {
+  width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; flex-shrink: 0;
+  background: #e8f5e9; color: #1e8e3e;
+}
+.chat-chamada-texto { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.chat-chamada-titulo { font-size: 14px; font-weight: 700; white-space: nowrap; }
+.chat-chamada-sub { font-size: 12px; color: var(--tinta-tenue); }
+.chat-chamada-entrar { background: #1e8e3e; color: #fff !important; text-decoration: none !important; border: none; padding: 7px 14px; }
+.chat-chamada-entrar:hover { background: #18753a; }
+.chat-msg.minha .chat-chamada-icone { background: rgba(255, 255, 255, .18); color: #fff; }
+.chat-msg.minha .chat-chamada-sub { color: rgba(255, 255, 255, .8); }
+.chat-msg.minha .chat-chamada-entrar { background: #fff; color: var(--marca) !important; }
