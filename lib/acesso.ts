@@ -4,7 +4,9 @@ import { sessaoAtual, type Sessao } from '@/lib/auth';
 /** Quem colabora, na ordem em que foi adicionado — o formato que a tela usa. */
 export const SELECAO_COLABORADORES = {
   select: { usuario: { select: { id: true, nome: true } } },
-  orderBy: { criadoEm: 'asc' as const },
+  // Desempate fixo: quem entrou no mesmo instante sai sempre na mesma ordem
+  // (a lista de demandas por diferença compara com a cópia do navegador).
+  orderBy: [{ criadoEm: 'asc' as const }, { usuarioId: 'asc' as const }],
 };
 
 export type Negado = { erro: string; codigo: 401 | 403 | 404 };

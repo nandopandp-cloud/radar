@@ -4,7 +4,9 @@ import { sessaoAtual } from '@/lib/auth';
 import { diaParaDate, paraDiaISO } from '@/lib/datas';
 import { ehOrigem, ehPrioridade, ehStatus } from '@/lib/dominio';
 import { registrarAtividade } from '@/lib/registrar-atividade';
-import { SELECAO_COLABORADORES } from '@/lib/acesso';
+import {
+  escopoDaLista, INCLUDE_LISTA, lerMarcaLista, marcaDaLista, mesmaMarca, mudancasNaLista, ORDEM_LISTA,
+} from '@/lib/demandas-lista';
 
 export const dynamic = 'force-dynamic';
 
@@ -22,42 +24,45 @@ export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
   const de = searchParams.get('de');
   const ate = searchParams.get('ate');
-  const autorFiltro = searchParams.get('autorId');
+  const escopo = escopoDaLista(sessao, searchParams.get('autorId'));
+  const cabecalhos = { 'cache-control': 'private, no-store' };
 
-  // O escopo é a regra de segurança: analista nunca escapa do próprio id —
-  // exceto pelas demandas em que foi mencionado, que o convidam explicitamente.
-  // É o mesmo recorte de lib/acesso.ts; as duas regras precisam andar juntas,
-  // senão o e-mail de menção abre uma demanda que a lista não mostra.
-  const escopo =
-    sessao.perfil === 'ADMIN'
-      ? autorFiltro && autorFiltro !== 'TODOS'
-        ? { OR: [{ autorId: autorFiltro }, { colaboradores: { some: { usuarioId: autorFiltro } } }] }
-        : {}
-      : {
-          OR: [
-            { autorId: sessao.sub },
-            { colaboradores: { some: { usuarioId: sessao.sub } } },
-            { comentarios: { some: { mencoes: { some: { usuarioId: sessao.sub } } } } },
-          ],
-        };
+  // Demandas específicas (as que entraram na lista da pessoa sem terem sido alteradas).
+  const pedidas = searchParams.get('ids');
+  if (pedidas !== null) {
+    const ids = pedidas.split(',').filter(Boolean).slice(0, 200);
+    const demandas = await prisma.demanda.findMany({
+      where: { AND: [escopo.where, { id: { in: ids } }] },
+      include: INCLUDE_LISTA,
+      orderBy: ORDEM_LISTA,
+    });
+    return NextResponse.json(demandas, { headers: cabecalhos });
+  }
 
-  const demandas = await prisma.demanda.findMany({
-    where: {
-      ...escopo,
-      ...(de && ate
-        ? { prazo: { gte: diaParaDate(de), lte: diaParaDate(ate) } }
-        : {}),
-    },
-    include: {
-      autor: { select: { id: true, nome: true, email: true, equipe: true } },
-      recorrencia: { select: { id: true, frequencia: true, intervalo: true, diaDoMes: true, diasSemana: true, apenasDiasUteis: true, inicio: true, ativa: true } },
-      _count: { select: { comentarios: true } },
-      colaboradores: SELECAO_COLABORADORES,
-    },
-    orderBy: [{ prazo: 'asc' }, { criadoEm: 'asc' }],
-  });
+  // Recorte por mês: lista simples, sem diferença.
+  if (de && ate) {
+    const demandas = await prisma.demanda.findMany({
+      where: { AND: [escopo.where, { prazo: { gte: diaParaDate(de), lte: diaParaDate(ate) } }] },
+      include: INCLUDE_LISTA,
+      orderBy: ORDEM_LISTA,
+    });
+    return NextResponse.json(demandas, { headers: cabecalhos });
+  }
 
-  return NextResponse.json(demandas);
+  // A marca vem antes dos dados: o que mudar no meio vem junto agora e de novo
+  // na próxima vez (inofensivo), nunca fica para trás.
+  const marca = searchParams.has('desde') ? await marcaDaLista(escopo.sql) : null;
+  const desde = lerMarcaLista(searchParams.get('desde'));
+  if (desde && marca) {
+    if (mesmaMarca(desde, marca)) return NextResponse.json({ tipo: 'igual', marca }, { headers: cabecalhos });
+    const mudancas = await mudancasNaLista(escopo, desde, marca);
+    if (mudancas) return NextResponse.json({ tipo: 'mudancas', marca, ...mudancas }, { headers: cabecalhos });
+  }
+
+  const demandas = await prisma.demanda.findMany({ where: escopo.where, include: INCLUDE_LISTA, orderBy: ORDEM_LISTA });
+  // Sem ?desde (telas abertas antes desta versão): a lista pura, como antes.
+  if (!searchParams.has('desde')) return NextResponse.json(demandas, { headers: cabecalhos });
+  return NextResponse.json({ tipo: 'inteira', marca, demandas }, { headers: cabecalhos });
 }
 
 export async function POST(req: Request) {

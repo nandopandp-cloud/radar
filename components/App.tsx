@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Casca, type Aba } from '@/components/Casca';
+import { carregarListaDemandas } from '@/lib/lista-demandas';
 import { TelaPainel } from '@/components/TelaPainel';
 import { TelaCalendario } from '@/components/TelaCalendario';
 import { TelaDemandas } from '@/components/TelaDemandas';
@@ -98,22 +99,20 @@ export function App({ sessao }: { sessao: SessaoUI }) {
 
   const carregar = useCallback(async (): Promise<void> => {
     try {
-      const params = new URLSearchParams();
-      if (sessao.perfil === 'ADMIN' && autorFiltro !== 'TODOS') params.set('autorId', autorFiltro);
+      const autorId = sessao.perfil === 'ADMIN' && autorFiltro !== 'TODOS' ? autorFiltro : null;
 
       // A lista da equipe é restrita a administradores — nem pedimos como analista.
       const ehAdmin = sessao.perfil === 'ADMIN';
       // Ofensiva é um recurso de analista — admin não acumula nem vê contagem.
-      const [rd, re, ro, rr] = await Promise.all([
-        fetch(`/api/demandas?${params}`),
+      // A lista fica guardada no navegador: do banco vem só o que mudou.
+      const [lista, re, ro, rr] = await Promise.all([
+        carregarListaDemandas(sessao.id, autorId),
         ehAdmin ? fetch('/api/usuarios') : Promise.resolve(null),
         ehAdmin ? Promise.resolve(null) : fetch('/api/ofensiva'),
         fetch('/api/recorrencias'),
       ]);
       // Sem as regras o calendário só perde as previstas; não vale um erro.
       if (rr.ok) setRegras(await rr.json());
-      if (!rd.ok) throw new Error('Falha ao carregar as demandas.');
-      const lista: Demanda[] = await rd.json();
       setDemandas(lista);
       if (re?.ok) setEquipe(await re.json());
       if (ro?.ok) {
@@ -140,7 +139,7 @@ export function App({ sessao }: { sessao: SessaoUI }) {
     } finally {
       setCarregando(false);
     }
-  }, [notificar, autorFiltro, sessao.perfil]);
+  }, [notificar, autorFiltro, sessao.perfil, sessao.id]);
 
   useEffect(() => { void carregar(); }, [carregar]);
 
