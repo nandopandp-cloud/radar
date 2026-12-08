@@ -67,3 +67,33 @@ export function primeiraAbaATocar(mensagemId: string): boolean {
   } catch { /* sem armazenamento: toca mesmo assim */ }
   return true;
 }
+
+/**
+ * Toque de chamada recebida: duas notas mais longas, repetidas até atender,
+ * recusar ou desistir. Devolve a função que para o toque.
+ */
+export function tocarToqueDeChamada(): () => void {
+  const c = obterContexto();
+  if (!c) return () => {};
+  if (c.state === 'suspended') void c.resume().catch(() => {});
+  const tocar = () => {
+    const agora = c.currentTime + 0.02;
+    const notas: [number, number][] = [[659.25, 0], [880, 0.22], [659.25, 0.6], [880, 0.82]];
+    for (const [frequencia, atraso] of notas) {
+      const osc = c.createOscillator();
+      const ganho = c.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = frequencia;
+      const inicio = agora + atraso;
+      ganho.gain.setValueAtTime(0.0001, inicio);
+      ganho.gain.exponentialRampToValueAtTime(0.18, inicio + 0.02);
+      ganho.gain.exponentialRampToValueAtTime(0.0001, inicio + 0.2);
+      osc.connect(ganho).connect(c.destination);
+      osc.start(inicio);
+      osc.stop(inicio + 0.22);
+    }
+  };
+  tocar();
+  const t = setInterval(tocar, 2600);
+  return () => clearInterval(t);
+}

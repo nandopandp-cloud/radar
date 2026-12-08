@@ -13,7 +13,7 @@ import { SeletorEmoji } from '@/components/chat/SeletorEmoji';
 import { SeletorGif } from '@/components/chat/SeletorGif';
 import { TextoFormatado } from '@/components/chat/TextoFormatado';
 import { CORES_TEXTO } from '@/lib/formato';
-import { criarSalaDoMeet, meetAutorizado, meetConfigurado } from '@/lib/google-meet';
+import { criarSalaDoMeet, meetConfigurado } from '@/lib/google-meet';
 import { EditorMensagem, type EditorHandle, type EstadoFormato } from '@/components/chat/EditorMensagem';
 import { VisualizadorImagem } from '@/components/chat/VisualizadorImagem';
 import { ComStatus, PontoStatus, SeletorStatus } from '@/components/chat/StatusChat';
@@ -749,21 +749,20 @@ export function Conversa({
   const [criandoChamada, setCriandoChamada] = useState(false);
   async function iniciarChamada() {
     if (!meetConfigurado) { notificar('O login com o Google ainda não foi configurado no Radar.', 'erro'); return; }
-    // Já autorizado: a aba abre no próprio clique (senão o navegador a bloqueia).
-    // Na primeira vez, a janela é a do Google; depois é só clicar em "Entrar".
-    const aba = meetAutorizado() ? window.open('about:blank', '_blank') : null;
-    if (aba) aba.opener = null;
+    // Caminho normal: uma aba nova faz tudo sozinha (autoriza sem janela, cria a
+    // sala, manda o convite aqui e entra no Meet) — ver app/chamada/nova.
+    const nova = window.open(`/chamada/nova?conversa=${encodeURIComponent(conversa.id)}`, '_blank');
+    if (nova) return;
+    // Navegador bloqueou a aba: cria por aqui (janela do Google) e o convite fica no cartão "Entrar".
     setCriandoChamada(true);
     let url: string;
     try {
       url = await criarSalaDoMeet();
     } catch (e) {
-      aba?.close();
       notificar((e as Error).message, 'erro');
       setCriandoChamada(false);
       return;
     }
-    if (aba) aba.location.href = url;
     const res = await fetch(`/api/chat/conversas/${conversa.id}/mensagens`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -778,7 +777,7 @@ export function Conversa({
     ajuste.current = { tipo: 'fim' };
     juntar([dados]);
     chat.registrarEnviada(dados);
-    if (!aba) notificar('Chamada criada. Clique em "Entrar" no cartão para abrir o Meet.', 'ok');
+    notificar('Chamada criada. Clique em "Entrar" no cartão para abrir o Meet.', 'ok');
   }
 
   /** Apaga a conversa só para mim: some da lista e o histórico até agora não volta. */

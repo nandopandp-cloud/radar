@@ -57,6 +57,9 @@ type Contexto = {
   /** Bandeja ampliada (lista e conversa lado a lado). */
   ampla: boolean;
   setAmpla: (v: boolean) => void;
+  /** Chamada de vídeo chegando agora (mostra o aviso com Atender/Recusar). */
+  chamadaRecebida: ChamadaRecebida | null;
+  fecharChamada: () => void;
   /** A bandeja flutuante das conversas está aberta. */
   bandeja: boolean;
   setBandeja: (v: boolean | ((atual: boolean) => boolean)) => void;
@@ -89,6 +92,10 @@ export function useChat(): Contexto | null {
 }
 
 const CHAVE_BANDEJA = 'radar:chat-bandeja';
+/** Até quanto tempo depois de criada uma chamada ainda "toca" para quem recebe. */
+const JANELA_CHAMADA_MS = 60_000;
+
+export type ChamadaRecebida = { mensagem: MensagemUI; conversa: ConversaUI };
 const CHAVE_JANELAS = 'radar:chat-janelas';
 const CHAVE_AMPLA = 'radar:chat-ampla';
 /** Guardadas no máximo (as que não cabem na tela ficam escondidas até sobrar espaço). */
@@ -147,6 +154,8 @@ export function ProvedorChat({
   /** A bandeja está à vista (decide se a mensagem nova vira aviso). */
   const telaAberta = bandeja;
   const [pessoas, setPessoas] = useState<PessoaChat[]>([]);
+  const [chamadaRecebida, setChamadaRecebida] = useState<ChamadaRecebida | null>(null);
+  const fecharChamada = useCallback(() => setChamadaRecebida(null), []);
   const [aberta, setAberta] = useState<string | null>(null);
 
   /* Bandeja ampliada: preferência deste navegador. */
@@ -276,6 +285,13 @@ export function ProvedorChat({
   }, []);
 
   const avisarNova = useCallback((c: ConversaUI, m: MensagemUI) => {
+    // Chamada de vídeo recém-criada por outra pessoa: aviso de chamada (com toque),
+    // mesmo com a conversa aberta.
+    if (m.chamada && m.autorId !== meuId && Date.now() - Date.parse(m.criadaEm) < JANELA_CHAMADA_MS) {
+      setChamadaRecebida({ mensagem: m, conversa: c });
+      chamarNaAba.current(`📹 ${m.autorNome?.split(' ')[0] ?? 'Alguém'} está te chamando`);
+      return;
+    }
     if (m.autorId === meuId || m.tipo === 'SISTEMA' || estaVendo(c.id)) return;
     const titulo = tituloDaConversa(c, meuId);
     const previa = previaDaMensagem(m, meuId, c.tipo === 'GRUPO');
@@ -495,11 +511,12 @@ export function ProvedorChat({
     ativo, meuId, tempoReal, conversas, naoLidas, pessoas, avatarDe, aberta, setAberta, bandeja, setBandeja,
     som, setSom, recarregar, guardarConversa, tirarConversa, registrarEnviada, marcarLida, ouvir,
     statusDe, meuStatus, setMeuStatus,
+    chamadaRecebida, fecharChamada,
     abrirConversa, janelas, fecharJanela, minimizarJanela, maximizarJanela, moverJanela, trazerJanela, setLimiteJanelas, limiteJanelas, computador, ampla, setAmpla,
   }), [ativo, meuId, conversas, naoLidas, pessoas, avatarDe, aberta, bandeja, setBandeja, som, setSom, recarregar, guardarConversa,
     tirarConversa, registrarEnviada, marcarLida, ouvir, statusDe, meuStatus, setMeuStatus,
     abrirConversa, janelas, fecharJanela, minimizarJanela, maximizarJanela, moverJanela, trazerJanela, limiteJanelas, computador, ampla,
-    setAmpla]);
+    setAmpla, chamadaRecebida, fecharChamada]);
 
   return <Ctx.Provider value={valor}>{children}</Ctx.Provider>;
 }

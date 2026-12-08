@@ -76,6 +76,38 @@ async function erroDoMeet(res: Response): Promise<Error> {
   return new Error('Não foi possível criar a chamada no Google Meet. Tente de novo.');
 }
 
+/**
+ * Endereço do Google para pedir a autorização indo e voltando na própria aba
+ * (sem janela). Com prompt "none", quem já autorizou antes passa direto, sem
+ * ver nada; na primeira vez, o Google mostra a tela de consentimento.
+ */
+export function urlDeAutorizacaoDoMeet(retorno: string, estado: string, prompt: 'none' | 'consent' | 'select_account'): string {
+  const u = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+  u.searchParams.set('client_id', CLIENT_ID);
+  u.searchParams.set('redirect_uri', retorno);
+  u.searchParams.set('response_type', 'token');
+  u.searchParams.set('scope', ESCOPO);
+  u.searchParams.set('include_granted_scopes', 'true');
+  u.searchParams.set('state', estado);
+  u.searchParams.set('prompt', prompt);
+  return u.toString();
+}
+
+/** Cria a sala com um token já obtido (o caminho da página /chamada/nova). */
+export async function criarSalaComToken(acesso: string): Promise<string> {
+  const criar = (corpo: string) => fetch('https://meet.googleapis.com/v2/spaces', {
+    method: 'POST',
+    headers: { authorization: `Bearer ${acesso}`, 'content-type': 'application/json' },
+    body: corpo,
+  }).catch(() => null);
+  // Quem tem o link entra direto, sem esperar aprovação: o link só circula no chat da equipe.
+  let res = await criar(JSON.stringify({ config: { accessType: 'OPEN' } }));
+  if (res?.status === 400) res = await criar('{}'); // conta que não aceita essa configuração
+  if (!res) throw new Error('Não foi possível falar com o Google. Confira a conexão e tente de novo.');
+  if (!res.ok) throw await erroDoMeet(res);
+  return ((await res.json()) as { meetingUri: string }).meetingUri;
+}
+
 /** Cria uma sala nova no Meet e devolve o endereço (https://meet.google.com/abc-mnop-xyz). */
 export async function criarSalaDoMeet(): Promise<string> {
   if (!meetConfigurado) throw new Error('O login com o Google ainda não foi configurado no Radar.');

@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { IconeAmpliar, IconeBalao, IconeBaixo, IconeReduzir, IconeSino, IconeSinoMudo } from '@/components/icones';
 import { useChat } from '@/components/chat/ProvedorChat';
+import { AvisoChamada } from '@/components/chat/AvisoChamada';
 import { JanelasChat } from '@/components/chat/JanelasChat';
 import { TelaChat } from '@/components/chat/TelaChat';
 import type { Notificar } from '@/lib/tipos';
@@ -60,7 +61,7 @@ export function BandejaChat({ notificar }: { notificar: Notificar }) {
   function alternarAmpla() {
     chat!.setAmpla(!ampla);
   }
-  const janelas = <JanelasChat notificar={notificar} bandejaAberta={bandeja} />;
+  const janelas = <><JanelasChat notificar={notificar} bandejaAberta={bandeja} /><AvisoChamada /></>;
 
   const lancador = !bandeja && (
     <button
