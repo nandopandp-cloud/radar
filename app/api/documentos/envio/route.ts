@@ -16,7 +16,7 @@ export async function POST(req: Request) {
   if ('erro' in check) return NextResponse.json({ erro: check.erro }, { status: check.codigo });
   // A pasta de destino é conferida no registro (POST /api/documentos); aqui
   // basta poder editar alguma.
-  if (check.escopo && check.escopo.editaveis.size === 0) {
+  if (check.escopo && check.escopo.raizesEditaveis.size === 0) {
     return NextResponse.json({ erro: 'Você só tem acesso de leitura.' }, { status: 403 });
   }
 

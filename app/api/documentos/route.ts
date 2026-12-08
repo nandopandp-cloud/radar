@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import {
-  acessoADocumentos, confirmarDocumentos, negado, paraUI, podeEditarDentro, SELECT_DOCUMENTO,
+  acessoADocumentos, confirmarDocumentos, enxergaPasta, idsDeDocumentosVisiveis, negado, paraUI, podeEditarDentro,
+  SELECT_DOCUMENTO,
 } from '@/lib/documentos-servidor';
 import { MAXIMO_POR_ENVIO } from '@/lib/documentos';
 import { registrarAtividade } from '@/lib/registrar-atividade';
@@ -21,9 +22,6 @@ export async function GET(req: Request) {
   if ('erro' in check) return NextResponse.json({ erro: check.erro }, { status: check.codigo });
 
   const escopo = check.escopo;
-  const visiveis = escopo
-    ? { OR: [{ pastaId: { in: [...escopo.pastas] } }, { id: { in: [...escopo.documentos] } }] }
-    : {};
   // Quem só recebeu compartilhamentos não vê com quantos outros o item foi dividido.
   const paraTela = (d: Parameters<typeof paraUI>[0]) =>
     escopo ? { ...paraUI(d), compartilhadoCom: 0 } : paraUI(d);
@@ -35,7 +33,7 @@ export async function GET(req: Request) {
   if (pastaId) {
     // Pasta de passagem: só as subpastas liberadas aparecem, nenhum arquivo solto.
     if (escopo && escopo.passagem.has(pastaId)) return NextResponse.json([]);
-    if (escopo && !escopo.pastas.has(pastaId)) {
+    if (!(await enxergaPasta(escopo, pastaId))) {
       return NextResponse.json({ erro: 'Esta pasta não foi liberada para você.' }, { status: 403 });
     }
     const docs = await prisma.documento.findMany({
@@ -47,8 +45,10 @@ export async function GET(req: Request) {
   }
 
   if (busca) {
+    // No modo compartilhado, o banco filtra pelo que foi liberado e devolve só os ids.
+    const ids = escopo ? await idsDeDocumentosVisiveis(escopo, { busca, ordem: 'modificadoEm', limite: 200 }) : null;
     const docs = await prisma.documento.findMany({
-      where: { nome: { contains: busca, mode: 'insensitive' }, ...visiveis },
+      where: ids ? { id: { in: ids } } : { nome: { contains: busca, mode: 'insensitive' } },
       select: SELECT_DOCUMENTO,
       orderBy: { modificadoEm: 'desc' },
       take: 200,
@@ -57,8 +57,9 @@ export async function GET(req: Request) {
   }
 
   if (params.get('recentes')) {
+    const ids = escopo ? await idsDeDocumentosVisiveis(escopo, { ordem: 'criadoEm', limite: 50 }) : null;
     const docs = await prisma.documento.findMany({
-      where: visiveis,
+      where: ids ? { id: { in: ids } } : {},
       select: SELECT_DOCUMENTO,
       orderBy: { criadoEm: 'desc' },
       take: 50,
@@ -76,7 +77,7 @@ export async function POST(req: Request) {
 
   const corpo = await req.json().catch(() => null);
   const pastaId = typeof corpo?.pastaId === 'string' ? corpo.pastaId : '';
-  if (!podeEditarDentro(check, pastaId || null)) {
+  if (!(await podeEditarDentro(check, pastaId || null))) {
     const n = negado();
     return NextResponse.json({ erro: n.erro }, { status: n.codigo });
   }

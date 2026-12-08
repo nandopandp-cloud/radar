@@ -1,9 +1,9 @@
-import { createHash } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { mesmoNome, validarNomePasta } from '@/lib/documentos';
 import {
-  acessoADocumentos, listarPastas, marcaDaArvore, type MarcaArvore, mudancasNaArvore, negado, nomeOcupado, paraUI, podeEditarDentro, SELECT_DOCUMENTO,
+  acessoADocumentos, avulsosDoEscopo, listarPastas, marcaDaArvore, marcaDoEscopo, type MarcaArvore, mudancasNaArvore,
+  mudancasNoEscopo, negado, nomeOcupado, podeEditarDentro,
 } from '@/lib/documentos-servidor';
 
 export const dynamic = 'force-dynamic';
@@ -17,56 +17,62 @@ export const dynamic = 'force-dynamic';
 export async function GET(req: Request) {
   const check = await acessoADocumentos();
   if ('erro' in check) return NextResponse.json({ erro: check.erro }, { status: check.codigo });
-  const marca = await marcaDaArvore();
+  const escopo = check.escopo;
   const cabecalhos = { 'cache-control': 'private, no-store' };
 
-  if (check.escopo) {
-    // Modo compartilhado (árvore pequena): inteira, ou 304 se nada mudou.
-    const versao = createHash('sha1')
-      .update(`${check.modo}|${check.sessao.sub}|${JSON.stringify(marca)}`)
-      .digest('base64url');
-    const etag = `W/"${versao}"`;
-    if (req.headers.get('if-none-match') === etag) return new NextResponse(null, { status: 304, headers: { ...cabecalhos, etag } });
-    const escopo = check.escopo;
-    const [pastas, avulsos] = await Promise.all([
-      listarPastas(escopo),
-      prisma.documento.findMany({
-        where: { id: { in: [...escopo.documentos] }, pastaId: { notIn: [...escopo.pastas] } },
-        select: SELECT_DOCUMENTO,
-        orderBy: { nome: 'asc' },
-      }),
-    ]);
-    return NextResponse.json({
-      modo: check.modo,
-      pastas,
-      avulsos: avulsos.map((d) => ({ ...paraUI(d), compartilhadoCom: 0 })),
-      armazenamento: null,
-      compartilhadosComigo: escopo.topo.size + escopo.documentos.size,
-      podeEditarAlgo: escopo.editaveis.size > 0,
-    }, { headers: { ...cabecalhos, etag } });
+  /*
+   * A árvore inteira chega a ~3 MB saindo do banco (também no modo
+   * compartilhado: há quem veja 14 mil pastas). Quem já tem uma cópia manda a
+   * marca dela (?desde=) e recebe só o que mudou — pastas alteradas, ids se
+   * alguma sumiu, e contagens só se mudaram. A marca custa poucos bytes.
+   */
+  const [geral, daPessoa] = await Promise.all([marcaDaArvore(), escopo ? marcaDoEscopo(escopo) : null]);
+  const marca: MarcaArvore = { ...geral, ...daPessoa, m: check.modo };
+  const compartilhadosComigo = escopo
+    ? escopo.topo.size + escopo.documentos.size
+    : await prisma.compartilhamento.count({ where: { usuarioId: check.sessao.sub } });
+  const desde = lerMarca(new URL(req.url).searchParams.get('desde'));
+
+  if (desde && (desde.m ?? 'completo') === check.modo) {
+    const mesma = escopo
+      ? desde.t === marca.t && desde.e === marca.e && desde.s === marca.s && desde.ds === marca.ds
+      : desde.t === marca.t && desde.n === marca.n && desde.p === marca.p && desde.d === marca.d && desde.c === marca.c;
+    if (mesma) return NextResponse.json({ tipo: 'igual', marca, compartilhadosComigo }, { headers: cabecalhos });
+
+    if (escopo) {
+      const mudancas = await mudancasNoEscopo(escopo, desde, marca);
+      if (mudancas) {
+        return NextResponse.json({ tipo: 'mudancas', marca, modo: check.modo, ...mudancas, compartilhadosComigo }, { headers: cabecalhos });
+      }
+    } else {
+      const [mudancas, total] = await Promise.all([
+        mudancasNaArvore(desde, marca),
+        desde.d !== marca.d ? prisma.documento.aggregate({ _sum: { tamanho: true }, _count: { _all: true } }) : null,
+      ]);
+      return NextResponse.json({
+        tipo: 'mudancas',
+        marca,
+        modo: check.modo,
+        ...mudancas,
+        armazenamento: total ? { bytes: total._sum.tamanho ?? 0, arquivos: total._count._all } : undefined,
+        compartilhadosComigo,
+      }, { headers: cabecalhos });
+    }
   }
 
-  /*
-   * Modo completo: a árvore inteira são ~3 MB saindo do banco. Quem já tem uma
-   * cópia manda a marca dela (?desde=) e recebe só o que mudou — pastas
-   * alteradas, ids se alguma sumiu, e contagens só se mudaram.
-   */
-  const compartilhadosComigo = await prisma.compartilhamento.count({ where: { usuarioId: check.sessao.sub } });
-  const desde = lerMarca(new URL(req.url).searchParams.get('desde'));
-  if (desde) {
-    const mesma = desde.t === marca.t && desde.n === marca.n && desde.p === marca.p && desde.d === marca.d && desde.c === marca.c;
-    if (mesma) return NextResponse.json({ tipo: 'igual', compartilhadosComigo }, { headers: cabecalhos });
-    const [mudancas, total] = await Promise.all([
-      mudancasNaArvore(desde, marca),
-      desde.d !== marca.d ? prisma.documento.aggregate({ _sum: { tamanho: true }, _count: { _all: true } }) : null,
-    ]);
+  if (escopo) {
+    // Modo compartilhado: só o que foi liberado — pastas com o que há abaixo
+    // delas e, em `avulsos`, arquivos compartilhados um a um.
+    const [pastas, avulsos] = await Promise.all([listarPastas(escopo), avulsosDoEscopo(escopo)]);
     return NextResponse.json({
-      tipo: 'mudancas',
+      tipo: 'inteira',
       marca,
       modo: check.modo,
-      ...mudancas,
-      armazenamento: total ? { bytes: total._sum.tamanho ?? 0, arquivos: total._count._all } : undefined,
+      pastas,
+      avulsos,
+      armazenamento: null,
       compartilhadosComigo,
+      podeEditarAlgo: escopo.raizesEditaveis.size > 0,
     }, { headers: cabecalhos });
   }
 
@@ -95,6 +101,7 @@ function lerMarca(v: string | null): MarcaArvore | null {
     if (typeof m?.t !== 'string' || typeof m?.n !== 'number' || typeof m?.p !== 'string'
       || typeof m?.d !== 'string' || typeof m?.c !== 'string') return null;
     if (m.t && Number.isNaN(Date.parse(m.t))) return null;
+    if (['m', 'e', 's', 'ds'].some((k) => m[k] !== undefined && typeof m[k] !== 'string')) return null;
     return m as MarcaArvore;
   } catch {
     return null;
@@ -108,7 +115,7 @@ export async function POST(req: Request) {
   const corpo = await req.json().catch(() => null);
   const nome = typeof corpo?.nome === 'string' ? corpo.nome.trim() : '';
   const paiId = typeof corpo?.paiId === 'string' && corpo.paiId ? corpo.paiId : null;
-  if (!podeEditarDentro(check, paiId)) {
+  if (!(await podeEditarDentro(check, paiId))) {
     const n = negado();
     return NextResponse.json({ erro: n.erro }, { status: n.codigo });
   }

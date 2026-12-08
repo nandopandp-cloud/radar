@@ -150,7 +150,8 @@ export function ProvedorEdicaoGoogle({
     if (!habilitado) return;
     prepararGoogle();
     void sincronizar();
-    const t = setInterval(() => void sincronizar(), INTERVALO_MS);
+    // Aba escondida não confere: ao voltar, o visibilitychange já confere na hora.
+    const t = setInterval(() => { if (document.visibilityState === 'visible') void sincronizar(); }, INTERVALO_MS);
     const aoVoltar = () => { if (document.visibilityState === 'visible') void sincronizar(); };
     document.addEventListener('visibilitychange', aoVoltar);
     window.addEventListener('focus', aoVoltar);

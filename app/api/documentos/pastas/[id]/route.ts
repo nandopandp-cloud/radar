@@ -19,7 +19,7 @@ export async function PATCH(req: Request, { params }: Ctx) {
   const { id } = await params;
   const check = await acessoADocumentos();
   if ('erro' in check) return NextResponse.json({ erro: check.erro }, { status: check.codigo });
-  if (!podeAlterarPasta(check, id)) {
+  if (!(await podeAlterarPasta(check, id))) {
     const n = negado();
     return NextResponse.json({ erro: n.erro }, { status: n.codigo });
   }
@@ -41,7 +41,7 @@ export async function PATCH(req: Request, { params }: Ctx) {
   }
   if ('paiId' in corpo) {
     const destino = typeof corpo.paiId === 'string' && corpo.paiId ? corpo.paiId : null;
-    if (!podeEditarDentro(check, destino)) {
+    if (!(await podeEditarDentro(check, destino))) {
       return NextResponse.json({ erro: 'Você não pode mover para essa pasta.' }, { status: 403 });
     }
     if (destino) {
@@ -95,7 +95,7 @@ export async function DELETE(_req: Request, { params }: Ctx) {
   const { id } = await params;
   const check = await acessoADocumentos();
   if ('erro' in check) return NextResponse.json({ erro: check.erro }, { status: check.codigo });
-  if (!podeAlterarPasta(check, id)) {
+  if (!(await podeAlterarPasta(check, id))) {
     const n = negado();
     return NextResponse.json({ erro: n.erro }, { status: n.codigo });
   }

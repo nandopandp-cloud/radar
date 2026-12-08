@@ -27,7 +27,7 @@ export async function GET(req: Request, { params }: Ctx) {
   if (!doc) return NextResponse.json({ erro: 'Arquivo não encontrado.' }, { status: 404 });
 
   const escopo = check.escopo;
-  if (!enxergaDocumento(escopo, doc)) {
+  if (!(await enxergaDocumento(escopo, doc))) {
     return NextResponse.json({ erro: 'Este arquivo não foi compartilhado com você.' }, { status: 403 });
   }
 
@@ -57,7 +57,7 @@ export async function PATCH(req: Request, { params }: Ctx) {
 
   const doc = await prisma.documento.findUnique({ where: { id }, select: { nome: true, pastaId: true } });
   if (!doc) return NextResponse.json({ erro: 'Arquivo não encontrado.' }, { status: 404 });
-  if (!podeEditarDentro(check, doc.pastaId)) {
+  if (!(await podeEditarDentro(check, doc.pastaId))) {
     const n = negado();
     return NextResponse.json({ erro: n.erro }, { status: n.codigo });
   }
@@ -74,7 +74,7 @@ export async function PATCH(req: Request, { params }: Ctx) {
     if (!destino || !(await prisma.pasta.findUnique({ where: { id: destino }, select: { id: true } }))) {
       return NextResponse.json({ erro: 'Escolha uma pasta de destino que exista.' }, { status: 400 });
     }
-    if (!podeEditarDentro(check, destino)) {
+    if (!(await podeEditarDentro(check, destino))) {
       return NextResponse.json({ erro: 'Você não pode mover para essa pasta.' }, { status: 403 });
     }
     dados.pastaId = destino;
@@ -91,7 +91,7 @@ export async function DELETE(_req: Request, { params }: Ctx) {
 
   const doc = await prisma.documento.findUnique({ where: { id }, select: { chave: true, pastaId: true } });
   if (!doc) return NextResponse.json({ erro: 'Arquivo não encontrado.' }, { status: 404 });
-  if (!podeEditarDentro(check, doc.pastaId)) {
+  if (!(await podeEditarDentro(check, doc.pastaId))) {
     const n = negado();
     return NextResponse.json({ erro: n.erro }, { status: n.codigo });
   }

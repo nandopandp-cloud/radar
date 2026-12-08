@@ -26,7 +26,7 @@ export async function POST(_req: Request, { params }: Ctx) {
   if ('erro' in check) return NextResponse.json({ erro: check.erro }, { status: check.codigo });
   // A cópia nasce ao lado da original: quem não pode mexer na pasta liberada
   // (a raiz do que recebeu) também não pode criar coisas ao lado dela.
-  if (!podeAlterarPasta(check, id)) {
+  if (!(await podeAlterarPasta(check, id))) {
     const n = negado();
     return NextResponse.json({ erro: n.erro }, { status: n.codigo });
   }

@@ -45,10 +45,13 @@ type DadosArvore = {
 };
 type ArvoreGuardada = { usuario: string; etag: string | null; marca: unknown; dados: DadosArvore };
 type Mudancas = {
-  pastas: Omit<PastaUI, 'arquivos' | 'compartilhadaCom' | 'editavel' | 'raiz' | 'passagem'>[];
+  /** No modo compartilhado vêm com editavel/raiz/passagem; no completo, não (são sempre os mesmos). */
+  pastas: (Omit<PastaUI, 'arquivos' | 'compartilhadaCom' | 'editavel' | 'raiz' | 'passagem'>
+    & Partial<Pick<PastaUI, 'editavel' | 'raiz' | 'passagem'>>)[];
   ids: string[] | null;
   contagens: [string, number][] | null;
   compartilhadas: [string, number][] | null;
+  avulsos?: DocumentoUI[];
   armazenamento?: { bytes: number; arquivos: number };
   compartilhadosComigo: number;
 };
@@ -57,8 +60,15 @@ const paraBase64Url = (t: string) =>
   btoa(String.fromCharCode(...new TextEncoder().encode(t))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
 /** Aplica sobre a cópia guardada só o que mudou (modo completo). */
-function aplicarMudancas(antes: DadosArvore, m: Mudancas): DadosArvore {
+/**
+ * Junta as mudanças à cópia guardada. Null quando a cópia não serve mais:
+ * apareceu uma pasta antiga que ela não tinha (no modo compartilhado, uma
+ * pasta trazida de fora para dentro do que foi liberado — as subpastas dela
+ * também faltam), e então a árvore vem inteira.
+ */
+function aplicarMudancas(antes: DadosArvore, desdeT: string, m: Mudancas): DadosArvore | null {
   const porId = new Map(antes.pastas.map((p) => [p.id, p]));
+  if (m.pastas.some((p) => !porId.has(p.id) && p.criadoEm < desdeT)) return null;
   if (m.ids) {
     const existem = new Set(m.ids);
     for (const id of [...porId.keys()]) if (!existem.has(id)) porId.delete(id);
@@ -69,9 +79,9 @@ function aplicarMudancas(antes: DadosArvore, m: Mudancas): DadosArvore {
       ...p,
       arquivos: velha?.arquivos ?? 0,
       compartilhadaCom: velha?.compartilhadaCom ?? 0,
-      editavel: true,
-      raiz: false,
-      passagem: false,
+      editavel: p.editavel ?? true,
+      raiz: p.raiz ?? false,
+      passagem: p.passagem ?? false,
     });
   }
   let pastas = [...porId.values()];
@@ -87,6 +97,7 @@ function aplicarMudancas(antes: DadosArvore, m: Mudancas): DadosArvore {
   return {
     ...antes,
     pastas,
+    avulsos: m.avulsos ?? antes.avulsos,
     armazenamento: m.armazenamento ?? antes.armazenamento,
     compartilhadosComigo: m.compartilhadosComigo,
   };
@@ -161,24 +172,18 @@ export function TelaArquivos({ notificar, sessaoId }: { notificar: Notificar; se
 
   /* ── Carregamento ─────────────────────────────────────────────────────── */
 
-  const carregarPastas = useCallback(async () => {
+  const carregarPastas = useCallback(async (inteira = false) => {
     /*
-     * A árvore inteira tem ~3 MB saindo do banco. Fica guardada no navegador:
-     * quem vê a área toda manda a marca da cópia e recebe só o que mudou;
-     * quem vê só o compartilhado (árvore pequena) recebe 304 se nada mudou.
+     * A árvore inteira chega a ~3 MB saindo do banco (nos dois modos). Fica
+     * guardada no navegador: manda-se a marca da cópia e volta só o que mudou.
      */
-    const guardada = await lerGuardado<ArvoreGuardada>(CHAVE_ARVORE);
-    const minha = guardada && guardada.usuario === (sessaoId ?? '') ? guardada : null;
-    const desde = minha?.marca ? `?desde=${paraBase64Url(JSON.stringify(minha.marca))}` : '';
-    const res = await fetch(`/api/documentos/pastas${desde}`, {
-      cache: 'no-store',
-      headers: minha?.etag ? { 'if-none-match': minha.etag } : {},
-    }).catch(() => null);
+    const guardada = inteira ? null : await lerGuardado<ArvoreGuardada>(CHAVE_ARVORE);
+    const minha = guardada && guardada.usuario === (sessaoId ?? '') && guardada.marca ? guardada : null;
+    const desde = minha ? `?desde=${paraBase64Url(JSON.stringify(minha.marca))}` : '';
+    const res = await fetch(`/api/documentos/pastas${desde}`, { cache: 'no-store' }).catch(() => null);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    let resposta: any = null;
-    if (res?.status === 304 && minha) resposta = minha.dados;
-    else if (res) resposta = await res.json().catch(() => null);
-    if (!res || (!res.ok && res.status !== 304) || !resposta) {
+    const resposta: any = res ? await res.json().catch(() => null) : null;
+    if (!res?.ok || !resposta) {
       notificar(resposta?.erro ?? 'Não foi possível carregar as pastas.', 'erro');
       setPastas((p) => p ?? []);
       return;
@@ -187,16 +192,20 @@ export function TelaArquivos({ notificar, sessaoId }: { notificar: Notificar; se
     if (resposta.tipo === 'igual' && minha) {
       dados = { ...minha.dados, compartilhadosComigo: resposta.compartilhadosComigo };
     } else if (resposta.tipo === 'mudancas' && minha) {
-      dados = aplicarMudancas(minha.dados, resposta);
+      const juntas = aplicarMudancas(minha.dados, (minha.marca as { t?: string }).t ?? '', resposta);
+      if (!juntas) { await carregarPastas(true); return; }
+      dados = juntas;
+    } else if (resposta.tipo !== 'inteira') {
+      // Diferença sem cópia para aplicar (não deveria acontecer): pede a árvore inteira.
+      if (!inteira) await carregarPastas(true);
+      return;
     }
-    if (res.status !== 304) {
-      void guardar(CHAVE_ARVORE, {
-        usuario: sessaoId ?? '',
-        etag: res.headers.get('etag'),
-        marca: resposta.marca ?? (resposta.tipo === 'igual' ? minha?.marca : null) ?? null,
-        dados,
-      } satisfies ArvoreGuardada);
-    }
+    void guardar(CHAVE_ARVORE, {
+      usuario: sessaoId ?? '',
+      etag: null,
+      marca: resposta.marca ?? null,
+      dados,
+    } satisfies ArvoreGuardada);
     setModo(dados.modo);
     setPastas(dados.pastas);
     setAvulsos(dados.avulsos ?? []);

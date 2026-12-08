@@ -35,7 +35,7 @@ export async function POST(req: Request, { params }: Ctx) {
     select: { nome: true, tipo: true, pastaId: true, chave: true, modificadoEm: true, origem: true },
   });
   if (!doc) return NextResponse.json({ erro: 'Arquivo não encontrado.' }, { status: 404 });
-  if (!podeEditarDentro(check, doc.pastaId)) {
+  if (!(await podeEditarDentro(check, doc.pastaId))) {
     const n = negado();
     return NextResponse.json({ erro: n.erro }, { status: n.codigo });
   }

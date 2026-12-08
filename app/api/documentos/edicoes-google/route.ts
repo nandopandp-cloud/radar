@@ -1,13 +1,14 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import type { EdicaoGoogleUI } from '@/lib/edicao-google';
-import { acessoADocumentos } from '@/lib/documentos-servidor';
+import { sessaoComDocumentos } from '@/lib/documentos-servidor';
 
 export const dynamic = 'force-dynamic';
 
 /** As edições no Google em andamento da própria pessoa — o sincronizador consulta isto. */
 export async function GET() {
-  const check = await acessoADocumentos();
+  // Consultado a cada minuto: não monta o escopo de pastas, que não entra aqui.
+  const check = await sessaoComDocumentos();
   if ('erro' in check) return NextResponse.json({ erro: check.erro }, { status: check.codigo });
 
   const edicoes = await prisma.edicaoGoogle.findMany({

@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import type { CompartilhadoComigo } from '@/lib/documentos';
-import { acessoADocumentos, paraUI, SELECT_DOCUMENTO } from '@/lib/documentos-servidor';
+import { acessoADocumentos, paraUI, SELECT_DOCUMENTO, situacaoDasPastas } from '@/lib/documentos-servidor';
 
 export const dynamic = 'force-dynamic';
 
@@ -32,6 +32,9 @@ export async function GET() {
   });
 
   const completo = check.modo === 'completo';
+  const situacao = check.escopo
+    ? await situacaoDasPastas(check.escopo, itens.flatMap((i) => (i.pasta ? [i.pasta.id] : [])))
+    : null;
   const lista: CompartilhadoComigo[] = itens.flatMap((i): CompartilhadoComigo[] => {
     const base = { por: i.criadoPorNome, em: i.criadoEm.toISOString() };
     // Quem só tem liberações vê no início apenas o primeiro nível dela: as
@@ -48,7 +51,7 @@ export async function GET() {
           paiId: completo ? p.paiId : null,
           arquivos: check.escopo?.passagem.has(p.id) ? 0 : _count.documentos,
           compartilhadaCom: 0,
-          editavel: !check.escopo || check.escopo.editaveis.has(p.id),
+          editavel: !situacao || Boolean(situacao.get(p.id)?.editavel),
           raiz: Boolean(check.escopo?.liberadas.has(p.id)),
           passagem: Boolean(check.escopo?.passagem.has(p.id)),
           criadoEm: p.criadoEm.toISOString(),

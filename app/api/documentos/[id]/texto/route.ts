@@ -28,7 +28,7 @@ export async function GET(_req: Request, { params }: Ctx) {
     select: { id: true, pastaId: true, nome: true, chave: true, tamanho: true, modificadoEm: true },
   });
   if (!doc) return NextResponse.json({ erro: 'Arquivo não encontrado.' }, { status: 404 });
-  if (!enxergaDocumento(check.escopo, doc)) {
+  if (!(await enxergaDocumento(check.escopo, doc))) {
     return NextResponse.json({ erro: 'Este arquivo não foi liberado para você.' }, { status: 403 });
   }
   if (!ehTextoEditavel(doc.nome)) {
@@ -47,7 +47,7 @@ export async function GET(_req: Request, { params }: Ctx) {
     codificacao,
     crlf,
     versao: doc.modificadoEm.toISOString(),
-    podeEditar: podeEditarDentro(check, doc.pastaId),
+    podeEditar: await podeEditarDentro(check, doc.pastaId),
   });
 }
 
@@ -68,7 +68,7 @@ export async function PUT(req: Request, { params }: Ctx) {
     select: { pastaId: true, nome: true, tipo: true, chave: true, modificadoEm: true },
   });
   if (!doc) return NextResponse.json({ erro: 'Arquivo não encontrado.' }, { status: 404 });
-  if (!podeEditarDentro(check, doc.pastaId)) {
+  if (!(await podeEditarDentro(check, doc.pastaId))) {
     const n = negado();
     return NextResponse.json({ erro: n.erro }, { status: n.codigo });
   }
