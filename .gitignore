@@ -17,3 +17,7 @@ prisma/*.db-journal
 
 # Preview local do modal da ofensiva (ferramenta de apoio, nao vai para o repo)
 preview-ofensiva.html
+
+# Radar VPN: executáveis gerados (vpn-agente/compilar.sh)
+vpn-agente/dist/
+vpn-agente/cmd/instalador/carga/RadarVPN.exe

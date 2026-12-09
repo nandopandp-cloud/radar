@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Site bloqueado · Radar VPN</title><style>{{.Estilo}}</style></head>
+<body>
+<div class="cartao" role="main">
+  <div class="topo"><img src="/__radarvpn/logo.png" alt=""><div class="marca">Radar <span>VPN</span></div><div class="quem">MSA</div></div>
+  <div class="corpo">
+    <div class="icone-grande">{{if .Icone}}{{.Icone}}{{else}}🚫{{end}}</div>
+    <h1>Este site não está liberado para uso na MSA</h1>
+    <p><span class="site">{{.Site}}</span></p>
+    <p>{{if .Categoria}}Ele faz parte da categoria <span class="selo">{{.Categoria}}</span>, que não está liberada no seu perfil de acesso.{{else}}Ele foi bloqueado pelo administrador.{{end}}</p>
+    <p>Se você precisa dele para o trabalho, peça a liberação ao administrador. O pedido chega direto no Radar.</p>
+    <div id="form">
+      <label for="motivo">Por que você precisa deste site? <span style="font-weight:400;color:#64748b">(opcional)</span></label>
+      <textarea id="motivo" maxlength="300" placeholder="Ex.: preciso consultar uma notícia sobre a nova regra do Simples Nacional"></textarea>
+      <div class="botoes"><button class="primario" id="pedir">Solicitar acesso ao administrador</button><button class="secundario" onclick="history.length>1?history.back():window.close()">Voltar</button></div>
+      <div class="erro" id="erro"></div>
+    </div>
+    <div class="ok" id="ok">✓ Pedido enviado. Assim que o administrador liberar, é só recarregar a página.</div>
+  </div>
+  <div class="rodape">Esta máquina segue a política de uso de internet da MSA. Em caso de dúvida, fale com o administrador.</div>
+</div>
+<script>
+const b=document.getElementById('pedir');
+b.onclick=async()=>{b.disabled=true;b.textContent='Enviando…';const e=document.getElementById('erro');e.style.display='none';
+try{const r=await fetch('/__radarvpn/pedir',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({motivo:document.getElementById('motivo').value})});
+const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.erro||'Não consegui enviar agora.');
+document.getElementById('form').classList.add('escondido');document.getElementById('ok').style.display='flex';}
+catch(x){e.textContent=x.message;e.style.display='block';b.disabled=false;b.textContent='Solicitar acesso ao administrador';}};
+</script>
+</body></html>

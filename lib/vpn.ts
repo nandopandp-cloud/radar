@@ -21,6 +21,8 @@ export const TIPOS_EVENTO_VPN = {
   desligou_inesperado: { rotulo: 'Desligou sem o procedimento normal (energia ou botão)', alerta: false },
   agente_iniciado: { rotulo: 'Radar VPN iniciado', alerta: false },
   agente_atualizado: { rotulo: 'Radar VPN atualizado', alerta: false },
+  agente_parado: { rotulo: 'O Radar VPN foi parado por um administrador da máquina', alerta: true },
+  agente_removido: { rotulo: 'O Radar VPN foi removido da máquina', alerta: true },
 } as const;
 
 export type TipoEventoVpn = keyof typeof TIPOS_EVENTO_VPN;

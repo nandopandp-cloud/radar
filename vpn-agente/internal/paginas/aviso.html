@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Radar VPN</title><style>{{.Estilo}} body{padding:14px} .cartao{max-width:520px}</style></head>
+<body>
+<div class="cartao" role="main">
+  <div class="topo"><img src="/logo.png" alt=""><div class="marca">Radar <span>VPN</span></div><div class="quem" id="quem"></div></div>
+  <div class="corpo">
+    <div class="icone-grande azul" id="icone">⏰</div>
+    <h1 id="titulo">Carregando…</h1>
+    <p id="texto"></p>
+    <div class="contagem" id="contagem"></div>
+    <div id="pedir" class="escondido">
+      <label>Precisa de mais tempo? Peça ao administrador:</label>
+      <div class="opcoes" id="opcoes"></div>
+      <label for="motivo">Motivo <span style="font-weight:400;color:#64748b">(opcional)</span></label>
+      <input id="motivo" maxlength="300" placeholder="Ex.: fechando a folha do cliente X">
+      <div class="botoes"><button class="primario" id="enviar" disabled>Pedir mais tempo</button><button class="secundario" onclick="window.close()">Entendi</button></div>
+      <div class="erro" id="erro"></div>
+    </div>
+    <div class="ok" id="ok"></div>
+  </div>
+  <div class="rodape" id="rodape">Salve o que estiver fazendo: programas abertos são fechados no desligamento.</div>
+</div>
+<script>
+let minutos=0,estado=null,diferenca=0;
+const $=id=>document.getElementById(id);
+function fmt(s){s=Math.max(0,Math.round(s));const m=Math.floor(s/60),x=s%60;return m>=1?`${m}:${String(x).padStart(2,'0')}`:`${x}s`}
+async function atualizar(){try{const r=await fetch('/estado',{cache:'no-store'});estado=await r.json();diferenca=Date.parse(estado.agora)-Date.now();desenhar()}catch(e){}}
+function desenhar(){if(!estado)return;
+ $('quem').textContent=estado.usuarioNome||'';
+ const falta=estado.desligaEm?(Date.parse(estado.desligaEm)-(Date.now()+diferenca))/1000:null;
+ const c=$('contagem');
+ if(estado.tipo==='fora'){ $('icone').textContent='🌙';$('icone').className='icone-grande';
+   $('titulo').textContent='Fora do horário de uso';
+   $('texto').textContent=`O horário de uso das máquinas da MSA é das ${estado.inicio} às ${estado.fim}. Esta máquina vai desligar.`;
+ } else if(estado.tipo==='liberado'){ $('icone').textContent='✅';$('icone').className='icone-grande verde';
+   $('titulo').textContent='Mais tempo liberado';
+   $('texto').textContent=`O administrador liberou esta máquina até as ${estado.desligaEmHora}.`;
+ } else { $('icone').textContent='⏰';$('icone').className='icone-grande azul';
+   $('titulo').textContent=`A máquina desliga às ${estado.desligaEmHora||estado.fim}`;
+   $('texto').textContent='Fim do expediente. Salve seus arquivos antes do desligamento.';
+ }
+ c.textContent=falta!==null?fmt(falta):'';c.className='contagem'+(falta!==null&&falta<=60?' urgente':'');
+ const p=estado.pedidoTempo;
+ const podePedir=estado.tipo!=='liberado'&&(!p||p.status==='recusado');
+ $('pedir').classList.toggle('escondido',!podePedir);
+ const ok=$('ok');
+ if(p&&p.status==='pendente'){ok.style.display='flex';ok.textContent=`⏳ Pedido de mais ${p.minutos} min enviado. Aguardando o administrador…`}
+ else if(p&&p.status==='recusado'){ok.style.display='flex';ok.style.background='#fef2f2';ok.style.borderColor='#fecaca';ok.style.color='#b91c1c';ok.textContent='O administrador não liberou mais tempo.'}
+ else ok.style.display='none';
+}
+function opcoes(){const o=$('opcoes');(estado?.opcoes||[15,30,60,120]).forEach(m=>{const b=document.createElement('button');b.className='opcao';b.textContent=m<60?`${m} min`:`${m/60} h`;
+ b.onclick=()=>{minutos=m;[...o.children].forEach(x=>x.classList.remove('ativa'));b.classList.add('ativa');$('enviar').disabled=false};o.appendChild(b)})}
+$('enviar').onclick=async()=>{const b=$('enviar');b.disabled=true;b.textContent='Enviando…';$('erro').style.display='none';
+ try{const r=await fetch('/pedir-tempo',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({minutos,motivo:$('motivo').value})});
+ const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.erro||'Não consegui enviar.');await atualizar();}
+ catch(x){$('erro').textContent=x.message;$('erro').style.display='block';b.disabled=false;}b.textContent='Pedir mais tempo';};
+atualizar().then(opcoes);setInterval(atualizar,5000);setInterval(desenhar,250);
+</script>
+</body></html>

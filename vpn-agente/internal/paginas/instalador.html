@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Instalar Radar VPN</title><style>{{.Estilo}}
+.capa{background:linear-gradient(135deg,#1d4ed8,#2563eb 55%,#3b82f6);color:#fff;padding:30px 30px 26px;position:relative;overflow:hidden}
+.capa::after{content:"";position:absolute;right:-60px;top:-60px;width:220px;height:220px;border-radius:50%;border:28px solid rgba(255,255,255,.08)}
+.capa img{width:56px;height:56px;background:#fff;border-radius:16px;padding:7px;box-shadow:0 8px 20px rgba(0,0,0,.15)}
+.capa h1{color:#fff;font-size:26px;margin:16px 0 4px}
+.capa p{color:rgba(255,255,255,.86);margin:0;font-size:14.5px}
+.etapas{display:flex;gap:6px;padding:14px 30px 0}
+.etapas span{flex:1;height:4px;border-radius:4px;background:var(--borda)}
+.etapas span.feita{background:var(--marca)}
+</style></head>
+<body>
+<div class="cartao" role="main">
+  <div class="capa"><img src="/logo.png" alt=""><h1>Radar VPN</h1><p>Instalação nesta máquina</p></div>
+  <div class="etapas"><span id="e1" class="feita"></span><span id="e2"></span><span id="e3"></span><span id="e4"></span></div>
+
+  <section class="corpo" id="p-inicio">
+    <h1 style="font-size:20px">Bem-vindo</h1>
+    <p>O Radar VPN cuida do uso desta máquina de acordo com a política da MSA:</p>
+    <ul class="lista-check">
+      <li>Bloqueia sites que não são de trabalho (streaming, redes sociais, jogos…), com uma tela para pedir liberação.</li>
+      <li>Desliga a máquina no fim do expediente, com avisos antes e a opção de pedir mais tempo.</li>
+      <li>Registra quando a máquina é ligada, usada e desligada.</li>
+    </ul>
+    <div class="aviso-legal">O conteúdo do que é acessado, as mensagens e os arquivos <strong>não</strong> são registrados. Os colaboradores devem ser informados sobre esta política, conforme a LGPD.</div>
+    <div class="botoes"><button class="primario" onclick="ir('codigo')">Começar</button></div>
+  </section>
+
+  <section class="corpo escondido" id="p-codigo">
+    <h1 style="font-size:20px">Código de instalação</h1>
+    <p>No Radar, o administrador abre <strong>Radar VPN → Instalar em uma máquina</strong>, escolhe o colaborador e recebe um código. Digite-o aqui:</p>
+    <input id="codigo" class="codigo" maxlength="9" placeholder="XXXX-XXXX" autocomplete="off" spellcheck="false">
+    <label for="nome">Nome desta máquina</label>
+    <input id="nome" maxlength="80">
+    <div class="erro" id="erro-codigo"></div>
+    <div class="botoes"><button class="primario" id="instalar">Instalar</button><button class="secundario" onclick="ir('inicio')">Voltar</button></div>
+    <p style="font-size:13px;margin-top:16px;color:#64748b">Ao clicar em Instalar, o Windows pede a senha de administrador.</p>
+  </section>
+
+  <section class="corpo escondido" id="p-progresso">
+    <h1 style="font-size:20px">Instalando…</h1>
+    <p>Leva menos de um minuto. Não feche esta janela.</p>
+    <div class="passos" id="passos"></div>
+    <div class="erro" id="erro-progresso"></div>
+    <div class="botoes escondido" id="tentar"><button class="primario" onclick="ir('codigo')">Tentar de novo</button></div>
+  </section>
+
+  <section class="corpo escondido" id="p-pronto">
+    <div class="icone-grande verde">✅</div>
+    <h1 style="font-size:22px">Tudo pronto!</h1>
+    <p id="pronto-texto">O Radar VPN está protegendo esta máquina.</p>
+    <p style="font-size:14px">Ela já aparece no módulo Radar VPN do administrador. Pode tirar o pendrive e fechar esta janela.</p>
+    <div class="botoes"><button class="primario" onclick="fechar()">Concluir</button></div>
+  </section>
+
+  <section class="corpo escondido" id="p-instalado">
+    <div class="icone-grande azul">🛡️</div>
+    <h1 style="font-size:22px">O Radar VPN já está instalado</h1>
+    <p id="instalado-texto"></p>
+    <div class="botoes"><button class="primario" id="atualizar">Atualizar para esta versão</button><button class="secundario" onclick="fechar()">Fechar</button></div>
+    <div class="erro" id="erro-instalado"></div>
+  </section>
+  <div class="rodape" id="versao">Radar VPN</div>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+const ETAPA={inicio:1,codigo:2,progresso:3,pronto:4,instalado:4};
+function ir(p){document.querySelectorAll('section').forEach(s=>s.classList.add('escondido'));$('p-'+p).classList.remove('escondido');
+ for(let i=1;i<=4;i++)$('e'+i).classList.toggle('feita',i<=ETAPA[p]);if(p==='codigo')$('codigo').focus()}
+async function info(){const r=await fetch('/info');const d=await r.json();$('nome').value=d.maquina||'';$('versao').textContent=`Radar VPN ${d.versao}`;
+ if(d.instalado){$('instalado-texto').textContent=`Versão instalada: ${d.versaoInstalada||'—'}. Esta é a ${d.versao}. A máquina continua ligada à mesma pessoa no Radar.`;ir('instalado')}}
+$('codigo').addEventListener('input',e=>{let v=e.target.value.toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,8);if(v.length>4)v=v.slice(0,4)+'-'+v.slice(4);e.target.value=v});
+async function comecar(corpo,onde){$(onde).style.display='none';
+ const r=await fetch('/instalar',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(corpo)});
+ const d=await r.json().catch(()=>({}));if(!r.ok){$(onde).textContent=d.erro||'Não foi possível começar.';$(onde).style.display='block';return}
+ ir('progresso');$('tentar').classList.add('escondido');acompanhar()}
+$('instalar').onclick=()=>{const c=$('codigo').value.replace(/-/g,'');if(c.length!==8){$('erro-codigo').textContent='O código tem 8 letras e números.';$('erro-codigo').style.display='block';return}
+ comecar({codigo:c,nome:$('nome').value.trim()},'erro-codigo')};
+$('atualizar').onclick=()=>comecar({atualizar:true},'erro-instalado');
+async function acompanhar(){const r=await fetch('/progresso',{cache:'no-store'});const d=await r.json();
+ $('passos').innerHTML=d.passos.map(p=>`<div class="passo ${p.estado}"><span class="bolinha">${p.estado==='feito'?'✓':p.estado==='falhou'?'!':''}</span>${p.nome}</div>`).join('');
+ if(d.erro){$('erro-progresso').textContent=d.erro;$('erro-progresso').style.display='block';$('tentar').classList.remove('escondido');return}
+ if(d.concluido){if(d.usuarioNome)$('pronto-texto').textContent=`Esta máquina está ligada a ${d.usuarioNome} no Radar.`;setTimeout(()=>ir('pronto'),600);return}
+ setTimeout(acompanhar,700)}
+async function fechar(){await fetch('/fechar',{method:'POST'}).catch(()=>{});window.close()}
+setInterval(()=>fetch('/vivo',{method:'POST'}).catch(()=>{}),3000);
+info();
+</script>
+</body></html>
