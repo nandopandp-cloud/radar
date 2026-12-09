@@ -73,6 +73,10 @@ Rota: `POST /api/chat/encaminhar { mensagens, conversas, pessoas }`.
 
 ## Apagar conversa
 
+Só **administradores** (perfil ADMIN — hoje André e Fernanda) têm a opção; para
+os demais ela nem aparece no menu, e a rota responde 403 (o perfil é lido do
+banco a cada pedido).
+
 ⋯ → "Apagar conversa" apaga só para quem pediu (`ParticipanteConversa.limpaAte`):
 o histórico até ali some para essa pessoa e a conversa sai da lista; os outros
 continuam vendo tudo. Mensagem nova traz a conversa de volta, só com o que veio
@@ -167,7 +171,14 @@ Quem pede menos movimento no sistema não vê nenhuma dessas animações.
 ## Reações
 
 Ao passar o mouse sobre uma mensagem (no celular, tocando nela) aparece uma
-barra com 👍 👎 ❤️ 🎉 🚀; na mensagem própria, a mesma barra tem editar e apagar.
+barra com 👍 👎 ❤️ 🎉 🚀 e um **+**; na mensagem própria, a mesma barra tem editar e apagar.
+
+- O **+** abre o painel de emojis (`components/chat/PainelEmojis.tsx`, o mesmo
+  do campo de escrever): busca em português ("joia", "café", "prazo"), abas por
+  grupo e os usados recentemente neste navegador. A base fica em `lib/emojis.ts`.
+- Qualquer emoji vale como reação, mas só emoji: o servidor confere com
+  `ehReacao` (`lib/chat.ts`), que aceita tom de pele, combinações (🤦‍♂️) e
+  bandeiras, e recusa texto comum.
 
 - Uma reação por pessoa em cada mensagem: escolher outra troca; escolher a
   mesma (ou clicar no contador dela embaixo do balão) tira.
@@ -177,6 +188,21 @@ barra com 👍 👎 ❤️ 🎉 🚀; na mensagem própria, a mesma barra tem ed
 - Reação não toca som nem conta como mensagem não lida.
 - Fica na tabela `ReacaoMensagem` e chega aos outros pelo mesmo evento de
   mensagem alterada do Pusher. Apagar a mensagem apaga as reações dela.
+
+## Menções (@)
+
+Digitar `@` no campo de escrever (no começo ou depois de um espaço) abre a
+lista das pessoas ativas da conversa; ↑↓ escolhem, Enter/Tab marcam, Esc fecha.
+A pessoa entra como um bloquinho no texto (apaga inteiro).
+
+- No banco, a menção é a marca `{{@id:Nome}}` (`lib/formato.ts`): o nome vai
+  junto para aparecer mesmo sem a lista de pessoas. Prévia e citação mostram
+  `@Nome`.
+- O servidor só aceita marcar quem está na conversa (`soMencoesDaConversa`):
+  a menção a outra pessoa vira `@Nome` comum.
+- Quem foi marcado vê o balão com faixa âmbar e o próprio nome em destaque, um
+  `@` na conversa da lista (`ConversaUI.mencoes`, das não lidas) e um aviso
+  próprio: "Fulano mencionou você".
 
 ## Grupos
 

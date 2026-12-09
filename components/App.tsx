@@ -19,6 +19,10 @@ import { ProvedorDialogo } from '@/components/Dialogo';
 import { ProvedorEdicaoGoogle } from '@/components/EdicaoGoogle';
 import { ProvedorChat } from '@/components/chat/ProvedorChat';
 import { BandejaChat } from '@/components/chat/BandejaChat';
+import { ProvedorNovidades } from '@/components/NovidadesDemandas';
+import {
+  EVENTO_NAVEGADOR_DEMANDA_NOVA, fraseDaNovidade, type AvisoDemandaNova, type NovidadeUI,
+} from '@/lib/novidades';
 import { metaAtual, type Ofensiva } from '@/lib/ofensiva';
 import { paraDiaISO } from '@/lib/datas';
 import { situacaoDe } from '@/lib/dominio';
@@ -143,6 +147,55 @@ export function App({ sessao }: { sessao: SessaoUI }) {
 
   useEffect(() => { void carregar(); }, [carregar]);
 
+  /* ── Demandas novas para mim (selo na barra lateral e nos cartões) ── */
+  const [novidades, setNovidades] = useState<NovidadeUI[]>([]);
+  const carregarNovidades = useCallback(async (): Promise<NovidadeUI[] | null> => {
+    const res = await fetch('/api/demandas/novidades', { cache: 'no-store' }).catch(() => null);
+    const lista = res?.ok ? await res.json().catch(() => null) : null;
+    if (!Array.isArray(lista)) return null;
+    setNovidades(lista);
+    return lista;
+  }, []);
+  useEffect(() => { void carregarNovidades(); }, [carregarNovidades]);
+  const mapaNovidades = useMemo(() => new Map(novidades.map((n) => [n.demandaId, n])), [novidades]);
+
+  /*
+   * Ao voltar para a aba, confere se chegou demanda nova (resposta de poucos
+   * bytes). Se chegou, atualiza a lista — que também só traz o que mudou.
+   */
+  useEffect(() => {
+    const aoVoltar = async () => {
+      if (document.visibilityState !== 'visible') return;
+      const antes = new Set(novidades.map((n) => n.demandaId));
+      const agora = await carregarNovidades();
+      if (agora?.some((n) => !antes.has(n.demandaId))) void carregar();
+    };
+    document.addEventListener('visibilitychange', aoVoltar);
+    return () => document.removeEventListener('visibilitychange', aoVoltar);
+  }, [novidades, carregarNovidades, carregar]);
+
+  /* Aviso na hora (pelo canal do chat): toast, lista e selos atualizados. */
+  useEffect(() => {
+    const ao = (e: Event) => {
+      const a = (e as CustomEvent<AvisoDemandaNova>).detail;
+      if (!a) return;
+      notificar(`🆕 ${fraseDaNovidade(a.motivo, a.por).replace('esta demanda', 'uma demanda')}: "${a.titulo}"`, 'info');
+      void carregar();
+      void carregarNovidades();
+    };
+    window.addEventListener(EVENTO_NAVEGADOR_DEMANDA_NOVA, ao);
+    return () => window.removeEventListener(EVENTO_NAVEGADOR_DEMANDA_NOVA, ao);
+  }, [notificar, carregar, carregarNovidades]);
+
+  /* Abriu a demanda: ela deixa de ser novidade (aqui na hora; no servidor em seguida). */
+  const idAberto = detalhe?.id ?? null;
+  useEffect(() => {
+    if (!idAberto || !mapaNovidades.has(idAberto)) return;
+    setNovidades((lista) => lista.filter((n) => n.demandaId !== idAberto));
+    // Entrando na conta de outra pessoa por link de acesso, não "lê" por ela.
+    if (!sessao.personificadoPor) void fetch(`/api/demandas/${idAberto}/vista`, { method: 'POST' }).catch(() => {});
+  }, [idAberto, mapaNovidades, sessao.personificadoPor]);
+
   // Link do e-mail: ?demanda=<id> abre a demanda direto, sem precisar navegar.
   const linkDemanda = searchParams.get('demanda');
   const [linkAberto, setLinkAberto] = useState(false);
@@ -215,14 +268,16 @@ export function App({ sessao }: { sessao: SessaoUI }) {
   return (
     <ProvedorDialogo>
     <ProvedorEdicaoGoogle ativo={Boolean(sessao.documentos)} notificar={notificar}>
-    <ProvedorChat ativo={Boolean(sessao.chat)} meuId={sessao.id} notificar={notificar}>
+    <ProvedorChat ativo={Boolean(sessao.chat)} meuId={sessao.id} podeApagarConversas={sessao.perfil === 'ADMIN'} notificar={notificar}>
     <Casca
       sessao={sessao}
       aba={aba}
       aoTrocarAba={setAba}
       atrasadas={atrasadas}
+      novas={novidades.length}
       aoNovaDemanda={() => abrirNova(hoje)}
     >
+    <ProvedorNovidades value={mapaNovidades}>
       {carregando ? (
         <div className="cartao">
           <div className="vazio"><span className="girando">⏳</span> Carregando…</div>
@@ -377,6 +432,7 @@ export function App({ sessao }: { sessao: SessaoUI }) {
           <div key={t.id} className={`toast ${t.tipo}`}>{t.texto}</div>
         ))}
       </div>
+    </ProvedorNovidades>
     </Casca>
     </ProvedorChat>
     </ProvedorEdicaoGoogle>

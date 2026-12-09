@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import {
+  soMencoesDaConversa,
   apagarArquivosChat, avisar, idsDosParticipantes, mensagemUI, negado, participacao, SELECAO_MENSAGEM,
   sessaoDoChat,
 } from '@/lib/chat-servidor';
@@ -31,7 +32,7 @@ export async function PATCH(req: Request, { params }: Ctx) {
   if (m.apagadaEm) return NextResponse.json({ erro: 'Esta mensagem foi apagada.' }, { status: 409 });
 
   const corpo = await req.json().catch(() => null);
-  const texto = limparTexto(corpo?.texto);
+  const texto = await soMencoesDaConversa(limparTexto(corpo?.texto), m.conversaId);
   // Num arquivo, o texto é legenda e pode sair; áudio gravado não tem legenda.
   if (m.audioDuracao !== null) return NextResponse.json({ erro: 'Áudio não se edita.' }, { status: 409 });
   if (!texto && !m.arquivoChave) return NextResponse.json({ erro: 'A mensagem não pode ficar vazia.' }, { status: 400 });

@@ -29,7 +29,7 @@ export type ArquivoChat = {
   duracao: number | null;
 };
 
-/** As reações possíveis, na ordem em que aparecem ao passar o mouse. */
+/** As reações rápidas, na ordem em que aparecem ao passar o mouse (o "+" abre todas). */
 export const REACOES = [
   { emoji: '👍', nome: 'Curtir' },
   { emoji: '👎', nome: 'Descurtir' },
@@ -38,8 +38,14 @@ export const REACOES = [
   { emoji: '🚀', nome: 'Foguete' },
 ] as const;
 
+/**
+ * Um único emoji (com tom de pele, sequências com ZWJ — 🤦‍♂️ — e bandeiras):
+ * qualquer um vale como reação, mas nunca texto comum.
+ */
+const UM_EMOJI = /^(?:\p{Regional_Indicator}{2}|[#*0-9]\uFE0F?\u20E3|\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})?)*)$/u;
+
 export function ehReacao(emoji: unknown): emoji is string {
-  return typeof emoji === 'string' && REACOES.some((r) => r.emoji === emoji);
+  return typeof emoji === 'string' && emoji.length <= 32 && UM_EMOJI.test(emoji);
 }
 
 /** Uma reação e quem a deu, na ordem em que reagiram. */
@@ -123,6 +129,8 @@ export type ConversaUI = {
   ultima: MensagemUI | null;
   ultimaEm: string;
   naoLidas: number;
+  /** Das não lidas, quantas me marcam com @. */
+  mencoes: number;
   souAdministrador: boolean;
 };
 

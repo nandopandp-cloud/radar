@@ -4109,20 +4109,72 @@ a.chat-arq-nome:hover { text-decoration: underline !important; }
 .chat-emoji-botao.ativo { color: var(--marca); background: var(--marca-clara); }
 .chat-emojis {
   position: absolute; left: 10px; bottom: calc(100% + 6px); z-index: 6;
-  width: min(340px, calc(100% - 20px)); max-height: 300px; overflow-y: auto; padding: 8px 8px 10px;
-  background: var(--superficie); border: 1px solid var(--borda); border-radius: 14px;
-  box-shadow: 0 16px 40px rgba(15, 23, 42, .18);
+  width: min(340px, calc(100% - 20px));
 }
-.chat-emojis-grupo {
-  position: sticky; top: -8px; background: var(--superficie); padding: 6px 4px 4px;
-  font-size: 11.5px; font-weight: 700; color: var(--tinta-tenue); text-transform: uppercase; letter-spacing: .03em;
+
+/* ── Painel de emojis (campo de escrever e o "+" das reações) ── */
+.emojis-painel {
+  display: flex; flex-direction: column; height: 360px; max-height: calc(100vh - 32px); overflow: hidden;
+  background: var(--superficie); border: 1px solid var(--borda); border-radius: 16px;
+  box-shadow: 0 18px 44px rgba(15, 23, 42, .2);
+  animation: emojis-entrar .16s cubic-bezier(.2, .8, .3, 1.2);
 }
-.chat-emojis-grade { display: grid; grid-template-columns: repeat(8, 1fr); }
-.chat-emoji {
+@keyframes emojis-entrar { from { opacity: 0; transform: translateY(6px) scale(.97); } }
+.emojis-busca {
+  display: flex; align-items: center; gap: 7px; margin: 10px 10px 6px; padding: 0 8px 0 10px; height: 36px;
+  border: 1px solid var(--borda); border-radius: 10px; background: var(--fundo); color: var(--tinta-tenue);
+}
+.emojis-busca:focus-within { border-color: var(--marca); box-shadow: 0 0 0 3px var(--marca-clara); }
+.emojis-busca input {
+  flex: 1; min-width: 0; border: none; outline: none; background: transparent; font: inherit; font-size: 13.5px; color: var(--tinta);
+}
+.emojis-limpar {
+  width: 22px; height: 22px; border: none; border-radius: 999px; background: var(--borda); color: var(--tinta-media);
+  display: grid; place-items: center; cursor: pointer;
+}
+.emojis-abas {
+  display: flex; gap: 2px; padding: 0 8px 6px; border-bottom: 1px solid var(--borda);
+}
+.emojis-aba {
+  flex: 1; height: 30px; border: none; background: none; border-radius: 8px; cursor: pointer;
+  font-size: 16px; line-height: 1; display: grid; place-items: center; color: var(--tinta-tenue);
+  filter: grayscale(.7); opacity: .75; transition: background .12s, opacity .12s, filter .12s;
+}
+.emojis-aba:hover { background: var(--fundo); opacity: 1; filter: none; }
+.emojis-aba.ativa { background: var(--marca-clara); color: var(--marca); opacity: 1; filter: none; }
+.emojis-lista { flex: 1; overflow-y: auto; padding: 0 8px 8px; scroll-padding-top: 4px; }
+.emojis-grupo {
+  position: sticky; top: 0; z-index: 1; background: var(--superficie); padding: 8px 4px 4px;
+  font-size: 11px; font-weight: 700; color: var(--tinta-tenue); text-transform: uppercase; letter-spacing: .04em;
+}
+.emojis-grade { display: grid; grid-template-columns: repeat(8, 1fr); }
+.emojis-lista > .emojis-grade { padding-top: 8px; }
+.emojis-item {
   border: none; background: transparent; cursor: pointer; font-size: 22px; line-height: 1;
-  height: 38px; border-radius: 8px; display: grid; place-items: center;
+  height: 38px; border-radius: 9px; display: grid; place-items: center;
+  transition: transform .1s, background .1s;
 }
-.chat-emoji:hover, .chat-emoji:focus-visible { background: var(--marca-clara); }
+.emojis-item:hover, .emojis-item:focus-visible { background: var(--marca-clara); transform: scale(1.15); }
+.emojis-item.ativo { background: var(--marca-clara); box-shadow: inset 0 0 0 1.5px var(--marca); }
+.emojis-vazio { margin: 28px 8px; text-align: center; font-size: 13px; color: var(--tinta-tenue); }
+.emojis-rodape {
+  display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 12px; flex-shrink: 0;
+  border-top: 1px solid var(--borda); background: var(--fundo);
+}
+.emojis-rodape-emoji { font-size: 20px; line-height: 1; }
+.emojis-rodape-nome { font-size: 12.5px; color: var(--tinta-media); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) {
+  .emojis-painel { animation: none; }
+  .emojis-item { transition: none; }
+  .emojis-item:hover { transform: none; }
+}
+
+/* O "+" das reações: o painel flutua preso ao botão. */
+.chat-seletor-reacao { position: fixed; z-index: 90; }
+.chat-reagir-mais { color: var(--tinta-media); }
+.chat-reagir-mais.com-minha { background: var(--marca-clara); box-shadow: inset 0 0 0 1px var(--marca); }
+/* Com o painel aberto, a barra fica à vista mesmo com o mouse no painel. */
+.chat-msg.reagindo .chat-acoes { opacity: 1; pointer-events: auto; transform: none; }
 /* Mensagem só de emojis aparece maior. */
 .chat-texto.so-emoji { font-size: 30px; line-height: 1.25; }
 
@@ -4702,3 +4754,83 @@ a.chat-arq-nome:hover { text-decoration: underline !important; }
 .aviso-chamada-recusar:hover, .aviso-chamada-atender:hover { transform: scale(1.05); filter: brightness(1.08); }
 @media (max-width: 480px) { .aviso-chamada-atender span { display: none; } .aviso-chamada-atender { width: 44px; padding: 0; } }
 @media (prefers-reduced-motion: reduce) { .aviso-chamada, .aviso-chamada-onda { animation: none; } }
+
+/* ── Menções com @ no chat ─────────────────────────────────────────────── */
+/* No campo de escrever: um bloquinho só, apagado inteiro. */
+.chat-editor .mencao-editor {
+  display: inline-block; padding: 0 5px; margin: 0 1px; border-radius: 6px;
+  background: var(--marca-clara); color: var(--marca); font-weight: 700; white-space: nowrap;
+  user-select: all;
+}
+/* Na mensagem. A menção a mim ganha mais força. */
+.fmt-mencao {
+  display: inline-block; padding: 0 5px; border-radius: 6px; white-space: nowrap;
+  background: var(--marca-clara); color: var(--marca); font-weight: 700;
+}
+.fmt-mencao.eu { background: #fef3c7; color: #92400e; box-shadow: inset 0 0 0 1px #fcd34d; }
+.chat-msg.minha .fmt-mencao { background: rgba(255, 255, 255, .2); color: #fff; }
+/* Mensagem que me marcou: faixa âmbar no balão. */
+.chat-msg.mencionou-me .chat-balao { border-color: #fcd34d; box-shadow: inset 3px 0 0 #f59e0b, var(--sombra-sm); background: #fffbeb; }
+/* Na lista de conversas: "@" ao lado das não lidas. */
+.chat-item-mencao {
+  flex-shrink: 0; width: 20px; height: 20px; border-radius: 999px; margin-right: 4px;
+  background: #f59e0b; color: #fff; font-size: 12px; font-weight: 800; display: grid; place-items: center;
+}
+
+/* Sugestões ao digitar "@". */
+.mencoes-sugestoes {
+  position: fixed; z-index: 95; width: 260px; padding: 6px;
+  background: var(--superficie); border: 1px solid var(--borda); border-radius: 14px;
+  box-shadow: 0 16px 40px rgba(15, 23, 42, .2);
+  animation: emojis-entrar .14s cubic-bezier(.2, .8, .3, 1.2);
+}
+.mencoes-titulo {
+  padding: 4px 8px 6px; font-size: 11px; font-weight: 700; color: var(--tinta-tenue);
+  text-transform: uppercase; letter-spacing: .04em;
+}
+.mencoes-item {
+  display: flex; align-items: center; gap: 9px; width: 100%; padding: 6px 8px; border: none; border-radius: 9px;
+  background: none; cursor: pointer; text-align: left; font: inherit; color: var(--tinta);
+}
+.mencoes-item.ativa { background: var(--marca-clara); }
+.mencoes-item.ativa .mencoes-nome { color: var(--marca); }
+.mencoes-nome { font-size: 13.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mencoes-dica { padding: 6px 8px 2px; font-size: 11px; color: var(--tinta-tenue); border-top: 1px solid var(--borda); margin-top: 4px; }
+@media (prefers-reduced-motion: reduce) { .mencoes-sugestoes { animation: none; } }
+
+/* ── Demandas novas para a pessoa ──────────────────────────────────────── */
+/* Barra lateral: o mesmo selo de Alertas/Conversas, em verde, com um pulso suave. */
+.nav-badge-novas { background: #16a34a; animation: novas-pulso 2.4s ease-out infinite; }
+@keyframes novas-pulso {
+  0% { box-shadow: 0 0 0 0 rgba(22, 163, 74, .45); }
+  70%, 100% { box-shadow: 0 0 0 7px rgba(22, 163, 74, 0); }
+}
+/* Barra inferior (celular). */
+.barra-inferior-icone { position: relative; display: inline-flex; }
+.barra-inferior-badge {
+  position: absolute; top: -6px; left: 60%; min-width: 17px; height: 17px; padding: 0 4px;
+  border-radius: 999px; border: 2px solid var(--superficie); background: #16a34a; color: #fff;
+  font-size: 10px; font-weight: 700; line-height: 13px; text-align: center;
+}
+/* Cartões: "Nova" antes do título. */
+.selo-nova {
+  position: relative; overflow: hidden; display: inline-flex; align-items: center; vertical-align: 1px;
+  margin-right: 7px; padding: 1px 8px; border-radius: 999px;
+  background: linear-gradient(135deg, #22c55e, #16a34a); color: #fff;
+  font-size: 10.5px; font-weight: 800; letter-spacing: .03em; text-transform: uppercase; line-height: 16px;
+  box-shadow: 0 2px 6px rgba(22, 163, 74, .3);
+}
+.selo-nova-brilho {
+  position: absolute; inset: 0; transform: translateX(-120%);
+  background: linear-gradient(100deg, transparent 20%, rgba(255, 255, 255, .55) 50%, transparent 80%);
+  animation: selo-nova-brilho 3.2s ease-in-out infinite;
+}
+@keyframes selo-nova-brilho { 0%, 55% { transform: translateX(-120%); } 85%, 100% { transform: translateX(120%); } }
+/* Calendário (espaço curto): só um ponto que pulsa. */
+.ponto-nova {
+  flex-shrink: 0; width: 7px; height: 7px; margin-left: 4px; border-radius: 50%; background: #16a34a;
+  animation: novas-pulso 2.4s ease-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .nav-badge-novas, .ponto-nova, .selo-nova-brilho { animation: none; }
+}

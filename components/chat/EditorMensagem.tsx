@@ -1,7 +1,10 @@
 'use client';
 
-import { useEffect, useImperativeHandle, useRef } from 'react';
-import { editorParaMarcas, marcasParaHtml, type NomeCor, CORES_TEXTO } from '@/lib/formato';
+import { useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { Avatar } from '@/components/Avatar';
+import { editorParaMarcas, htmlDeMencao, marcasParaHtml, type NomeCor, CORES_TEXTO } from '@/lib/formato';
+import { normalizarBusca } from '@/lib/emojis';
 
 /**
  * O campo de escrever do chat, com a formatação à vista: a pessoa seleciona e
@@ -12,6 +15,12 @@ import { editorParaMarcas, marcasParaHtml, type NomeCor, CORES_TEXTO } from '@/l
 
 export type Formato = 'negrito' | 'italico' | 'tachado' | 'codigo' | 'blocoCodigo' | 'lista' | 'numerada' | 'citacao';
 export type EstadoFormato = Partial<Record<Formato | 'link', boolean>>;
+
+/** Quem pode ser marcado com @ (as pessoas da conversa, menos quem escreve). */
+export type PessoaMencionavel = { id: string; nome: string; avatar?: string | null };
+
+/** Quantas sugestões aparecem de uma vez. */
+const MAXIMO_SUGESTOES = 6;
 
 export type EditorHandle = {
   focar: () => void;
@@ -42,8 +51,9 @@ function exec(comando: string, valor?: string) {
 }
 
 export function EditorMensagem({
-  ref, placeholder, rotulo, aoMudar, aoTeclar, aoColarArquivos, aoEstado,
+  ref, placeholder, rotulo, aoMudar, aoTeclar, aoColarArquivos, aoEstado, pessoas = [],
 }: {
+  pessoas?: PessoaMencionavel[];
   ref: React.Ref<EditorHandle>;
   placeholder: string;
   rotulo: string;
@@ -54,6 +64,50 @@ export function EditorMensagem({
 }) {
   const el = useRef<HTMLDivElement>(null);
   const salva = useRef<Range | null>(null);
+
+  /* ── Menções: "@" + começo do nome abre a lista de pessoas ── */
+  const [mencao, setMencao] = useState<{ consulta: string; faixa: Range; x: number; y: number } | null>(null);
+  const [escolhida, setEscolhida] = useState(0);
+  const sugestoes = useMemo(() => {
+    if (!mencao) return [];
+    const q = normalizarBusca(mencao.consulta);
+    return pessoas
+      .filter((p) => !q || normalizarBusca(p.nome).split(/\s+/).some((w) => w.startsWith(q)) || normalizarBusca(p.nome).startsWith(q))
+      .slice(0, MAXIMO_SUGESTOES);
+  }, [mencao, pessoas]);
+
+  /** Olha o texto logo antes do cursor: "@ana" (no começo ou depois de espaço) abre as sugestões. */
+  const conferirMencao = () => {
+    const s = window.getSelection();
+    const no = s?.anchorNode;
+    if (!s || !s.isCollapsed || !no || no.nodeType !== Node.TEXT_NODE || !el.current?.contains(no) || pessoas.length === 0) {
+      setMencao(null);
+      return;
+    }
+    // Dentro de código não há menção.
+    if ((no.parentElement as HTMLElement | null)?.closest('code, pre')) { setMencao(null); return; }
+    const antes = (no.textContent ?? '').slice(0, s.anchorOffset);
+    const m = /(?:^|[\s(])@([\p{L}\p{N}._-]{0,30})$/u.exec(antes);
+    if (!m) { setMencao(null); return; }
+    const faixa = document.createRange();
+    faixa.setStart(no, s.anchorOffset - m[1].length - 1);
+    faixa.setEnd(no, s.anchorOffset);
+    const r = faixa.getBoundingClientRect();
+    if (mencao?.consulta !== m[1]) setEscolhida(0);
+    setMencao({ consulta: m[1], faixa, x: r.left, y: r.top });
+  };
+
+  /** Troca o "@consulta" pelo bloquinho da pessoa (e um espaço para seguir escrevendo). */
+  const mencionar = (p: PessoaMencionavel) => {
+    if (!mencao || !el.current) return;
+    el.current.focus();
+    const s = window.getSelection();
+    s?.removeAllRanges();
+    s?.addRange(mencao.faixa);
+    exec('insertHTML', `${htmlDeMencao(p.id, p.nome)}&nbsp;`);
+    setMencao(null);
+    avisar();
+  };
 
   const ancestral = (seletor: string): HTMLElement | null => {
     const s = window.getSelection();
@@ -89,11 +143,12 @@ export function EditorMensagem({
     const div = el.current;
     if (!div) return;
     const s = window.getSelection();
-    if (salva.current) {
+    const guardada = salva.current;
+    if (guardada) {
+      salva.current = null;
       div.focus();
       s?.removeAllRanges();
-      s?.addRange(salva.current);
-      salva.current = null;
+      s?.addRange(guardada);
       return;
     }
     if (!s?.anchorNode || !div.contains(s.anchorNode)) cursorNoFim();
@@ -213,7 +268,39 @@ export function EditorMensagem({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [aoEstado]);
 
+  const listaMencoes = mencao && sugestoes.length > 0 && typeof document !== 'undefined'
+    ? createPortal(
+      <div
+        className="mencoes-sugestoes"
+        role="listbox"
+        aria-label="Mencionar alguém"
+        style={{ left: Math.min(mencao.x, window.innerWidth - 268), bottom: window.innerHeight - mencao.y + 8 }}
+      >
+        <div className="mencoes-titulo">Mencionar</div>
+        {sugestoes.map((p, i) => (
+          <button
+            key={p.id}
+            type="button"
+            role="option"
+            aria-selected={i === escolhida}
+            className={`mencoes-item${i === escolhida ? ' ativa' : ''}`}
+            // Sem tirar o foco do campo: a menção entra onde estava o "@".
+            onMouseDown={(ev) => { ev.preventDefault(); mencionar(p); }}
+            onMouseEnter={() => setEscolhida(i)}
+          >
+            <Avatar nome={p.nome} avatar={p.avatar ?? null} tamanho="sm" />
+            <span className="mencoes-nome">{p.nome}</span>
+          </button>
+        ))}
+        <div className="mencoes-dica">↑↓ para escolher · Enter para marcar</div>
+      </div>,
+      document.body,
+    )
+    : null;
+
   return (
+    <>
+    {listaMencoes}
     <div
       ref={el}
       className="chat-campo chat-editor vazio"
@@ -224,8 +311,33 @@ export function EditorMensagem({
       aria-label={rotulo}
       data-placeholder={placeholder}
       spellCheck
-      onInput={avisar}
+      onInput={() => { avisar(); conferirMencao(); }}
+      onKeyUp={(e) => { if (e.key.startsWith('Arrow') || e.key === 'Home' || e.key === 'End') conferirMencao(); }}
+      onMouseUp={conferirMencao}
+      onBlur={() => setMencao(null)}
+      // Voltou a escrever direto no campo: a posição guardada (de um diálogo) não vale mais.
+      onFocus={() => { salva.current = null; }}
       onKeyDown={(e) => {
+        // Lista de menções aberta: as setas escolhem, Enter/Tab confirmam, Esc fecha.
+        if (mencao && sugestoes.length > 0 && !e.nativeEvent.isComposing) {
+          if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            e.preventDefault();
+            const passo = e.key === 'ArrowDown' ? 1 : -1;
+            setEscolhida((i) => (i + passo + sugestoes.length) % sugestoes.length);
+            return;
+          }
+          if (e.key === 'Enter' || e.key === 'Tab') {
+            e.preventDefault();
+            mencionar(sugestoes[Math.min(escolhida, sugestoes.length - 1)]);
+            return;
+          }
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            e.stopPropagation();
+            setMencao(null);
+            return;
+          }
+        }
         aoTeclar(e);
         if (e.defaultPrevented) return;
         if (e.key === 'Enter' && e.shiftKey && !e.nativeEvent.isComposing) {
@@ -249,5 +361,6 @@ export function EditorMensagem({
         if (t) { e.preventDefault(); exec('insertText', t); }
       }}
     />
+    </>
   );
 }

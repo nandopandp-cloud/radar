@@ -3,7 +3,7 @@ import Pusher from 'pusher';
 import { NextResponse } from 'next/server';
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
-import { semFormatacao } from '@/lib/formato';
+import { MARCA_MENCAO, mencionados, semFormatacao } from '@/lib/formato';
 import { sessaoAtual, type Sessao } from '@/lib/auth';
 import { limparNome, limparTipo, TAMANHO_MAXIMO, TAMANHO_MAXIMO_TEXTO } from '@/lib/anexos';
 import { apagarDoBucket, copiarNoBucket, listarNoBucket, tamanhoNoBucket } from '@/lib/r2';
@@ -177,8 +177,9 @@ export async function conversasDe(
   });
   if (conversas.length === 0) return [];
 
-  const contagens = await prisma.$queryRaw<{ conversaId: string; n: number }[]>`
-    SELECT m."conversaId", count(*)::int AS n
+  const contagens = await prisma.$queryRaw<{ conversaId: string; n: number; mencoes: number }[]>`
+    SELECT m."conversaId", count(*)::int AS n,
+      count(*) FILTER (WHERE m."texto" LIKE ${`%{{@${usuarioId}:%`})::int AS mencoes
     FROM "Mensagem" m
     JOIN "ParticipanteConversa" p ON p."conversaId" = m."conversaId" AND p."usuarioId" = ${usuarioId}
     WHERE m."criadaEm" > p."lidaAte"
@@ -187,6 +188,7 @@ export async function conversasDe(
       AND m."conversaId" IN (${Prisma.join(conversas.map((c) => c.id))})
     GROUP BY m."conversaId"`;
   const naoLidas = new Map(contagens.map((c) => [c.conversaId, c.n]));
+  const mencoes = new Map(contagens.map((c) => [c.conversaId, c.mencoes]));
 
   return conversas
     .map((c) => {
@@ -213,6 +215,7 @@ export async function conversasDe(
       ultima: c.ultima ? mensagemUI(c.ultima) : null,
       ultimaEm: c.ultimaEm.toISOString(),
       naoLidas: naoLidas.get(c.id) ?? 0,
+      mencoes: mencoes.get(c.id) ?? 0,
       souAdministrador: c.participantes.some((p) => p.usuario.id === usuarioId && p.administrador),
     }));
 }
@@ -220,6 +223,16 @@ export async function conversasDe(
 export async function idsDosParticipantes(conversaId: string): Promise<string[]> {
   const ps = await prisma.participanteConversa.findMany({ where: { conversaId }, select: { usuarioId: true } });
   return ps.map((p) => p.usuarioId);
+}
+
+/**
+ * Só vale marcar quem está na conversa: menção a outra pessoa (texto colado,
+ * ou alguém que saiu do grupo) vira "@Nome" comum.
+ */
+export async function soMencoesDaConversa(texto: string, conversaId: string): Promise<string> {
+  if (mencionados(texto).length === 0) return texto;
+  const membros = new Set(await idsDosParticipantes(conversaId));
+  return texto.replace(new RegExp(MARCA_MENCAO.source, 'g'), (tudo, id: string, nome: string) => (membros.has(id) ? tudo : `@${nome}`));
 }
 
 /** Grava uma mensagem do sistema ("Fulano entrou no grupo") e avisa todos. */

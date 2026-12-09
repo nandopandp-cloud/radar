@@ -1,6 +1,8 @@
 'use client';
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { mencionados, semFormatacao } from '@/lib/formato';
+import { EVENTO_DEMANDA_NOVA, EVENTO_NAVEGADOR_DEMANDA_NOVA, type AvisoDemandaNova } from '@/lib/novidades';
 import {
   CANAL_PRESENCA, canalDoUsuario, EVENTO_CONVERSA, EVENTO_LIDA, EVENTO_MENSAGEM, EVENTO_STATUS, ehStatusChat,
   previaDaMensagem, tituloDaConversa, type ConversaUI, type MensagemUI, type PessoaChat, type StatusChat,
@@ -27,6 +29,8 @@ export type AvisoChat =
 type Contexto = {
   ativo: boolean;
   meuId: string;
+  /** Só administradores apagam conversas (André e Fernanda, hoje). */
+  podeApagarConversas: boolean;
   tempoReal: boolean;
   conversas: ConversaUI[] | null;
   naoLidas: number;
@@ -115,11 +119,13 @@ const CHAVE_SOM = 'radar:chat-som';
 export function ProvedorChat({
   ativo,
   meuId,
+  podeApagarConversas = false,
   notificar,
   children,
 }: {
   ativo: boolean;
   meuId: string;
+  podeApagarConversas?: boolean;
   notificar: Notificar;
   children: React.ReactNode;
 }) {
@@ -296,9 +302,17 @@ export function ProvedorChat({
     const titulo = tituloDaConversa(c, meuId);
     const previa = previaDaMensagem(m, meuId, c.tipo === 'GRUPO');
     const curta = previa.length > 90 ? `${previa.slice(0, 90)}…` : previa;
+    const quem = m.autorNome?.split(' ')[0];
+    if (mencionados(m.texto).includes(meuId)) {
+      // Marcaram com @: o aviso diz isso, com destaque, e fica mais tempo na tela.
+      const onde = c.tipo === 'GRUPO' ? ` em ${titulo}` : '';
+      avisar.current(`@ ${quem ?? 'Alguém'} mencionou você${onde}: ${semFormatacao(m.texto).slice(0, 90)}`, 'ok');
+      if (somLigado.current && primeiraAbaATocar(m.id)) tocarSomDeMensagem();
+      chamarNaAba.current(`🔔 ${quem ?? 'Alguém'} mencionou você`);
+      return;
+    }
     avisar.current(c.tipo === 'GRUPO' ? `${titulo} · ${curta}` : `${titulo}: ${curta}`, 'info');
     if (somLigado.current && primeiraAbaATocar(m.id)) tocarSomDeMensagem();
-    const quem = m.autorNome?.split(' ')[0];
     chamarNaAba.current(c.tipo === 'GRUPO'
       ? `💬 ${quem ? `${quem} em ` : ''}${titulo}`
       : `💬 ${titulo.split(' ')[0]} mandou mensagem`);
@@ -351,18 +365,19 @@ export function ProvedorChat({
         ultima: ehUltima ? m : c.ultima,
         ultimaEm: ehUltima && m.criadaEm > c.ultimaEm ? m.criadaEm : c.ultimaEm,
         naoLidas: contarComoNova ? c.naoLidas + 1 : c.naoLidas,
+        mencoes: contarComoNova && mencionados(m.texto).includes(meuId) ? (c.mencoes ?? 0) + 1 : c.mencoes,
       };
       return [atualizada, ...lista.filter((x) => x.id !== c.id)]
         .sort((a, b) => b.ultimaEm.localeCompare(a.ultimaEm));
     });
-  }, []);
+  }, [meuId]);
 
   const registrarEnviada = useCallback((m: MensagemUI) => aplicarMensagem(m, false), [aplicarMensagem]);
 
   const marcarLida = useCallback((conversaId: string, forcar = false) => {
     const c = estado.current.conversas?.find((x) => x.id === conversaId);
     if (!c || (c.naoLidas === 0 && !forcar)) return;
-    setConversas((lista) => lista?.map((x) => (x.id === conversaId ? { ...x, naoLidas: 0 } : x)) ?? lista);
+    setConversas((lista) => lista?.map((x) => (x.id === conversaId ? { ...x, naoLidas: 0, mencoes: 0 } : x)) ?? lista);
     void fetch(`/api/chat/conversas/${conversaId}/lida`, { method: 'POST' }).catch(() => {});
   }, []);
 
@@ -457,6 +472,10 @@ export function ProvedorChat({
         emitir({ tipo: 'mensagem', conversaId: d.conversaId, mensagem: d.mensagem });
       });
       canal.bind(EVENTO_CONVERSA, () => { void recarregar(); });
+      // Demanda nova para mim: o canal é o mesmo do chat; quem cuida é a tela de demandas (App).
+      canal.bind(EVENTO_DEMANDA_NOVA, (d: AvisoDemandaNova) => {
+        window.dispatchEvent(new CustomEvent(EVENTO_NAVEGADOR_DEMANDA_NOVA, { detail: d }));
+      });
 
       // Presença: quem está conectado, e trocas de status da equipe.
       type Membros = { each: (fn: (m: { id: string }) => void) => void };
@@ -480,7 +499,7 @@ export function ProvedorChat({
         if (ehStatusChat(d.status)) setStatusEscolhido((m) => ({ ...m, [d.id]: d.status as StatusChat }));
       });
       canal.bind(EVENTO_LIDA, (d: { conversaId: string }) => {
-        setConversas((lista) => lista?.map((x) => (x.id === d.conversaId ? { ...x, naoLidas: 0 } : x)) ?? lista);
+        setConversas((lista) => lista?.map((x) => (x.id === d.conversaId ? { ...x, naoLidas: 0, mencoes: 0 } : x)) ?? lista);
       });
 
       // Caiu e voltou a conexão: pode ter chegado algo no meio.
@@ -508,12 +527,12 @@ export function ProvedorChat({
   const avatarDe = useCallback((id: string) => avatares.get(id) ?? null, [avatares]);
 
   const valor = useMemo<Contexto>(() => ({
-    ativo, meuId, tempoReal, conversas, naoLidas, pessoas, avatarDe, aberta, setAberta, bandeja, setBandeja,
+    ativo, meuId, podeApagarConversas, tempoReal, conversas, naoLidas, pessoas, avatarDe, aberta, setAberta, bandeja, setBandeja,
     som, setSom, recarregar, guardarConversa, tirarConversa, registrarEnviada, marcarLida, ouvir,
     statusDe, meuStatus, setMeuStatus,
     chamadaRecebida, fecharChamada,
     abrirConversa, janelas, fecharJanela, minimizarJanela, maximizarJanela, moverJanela, trazerJanela, setLimiteJanelas, limiteJanelas, computador, ampla, setAmpla,
-  }), [ativo, meuId, conversas, naoLidas, pessoas, avatarDe, aberta, bandeja, setBandeja, som, setSom, recarregar, guardarConversa,
+  }), [ativo, meuId, podeApagarConversas, conversas, naoLidas, pessoas, avatarDe, aberta, bandeja, setBandeja, som, setSom, recarregar, guardarConversa,
     tirarConversa, registrarEnviada, marcarLida, ouvir, statusDe, meuStatus, setMeuStatus,
     abrirConversa, janelas, fecharJanela, minimizarJanela, maximizarJanela, moverJanela, trazerJanela, limiteJanelas, computador, ampla,
     setAmpla, chamadaRecebida, fecharChamada]);

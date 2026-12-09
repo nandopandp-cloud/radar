@@ -3,7 +3,7 @@
  * num editor; por baixo, o texto guarda marcas no estilo WhatsApp/Slack, que
  * é o que vai para o banco:
  *   *negrito*  _itálico_  ~tachado~  `código`  ```bloco de código```
- *   [texto](https://link)   {{verde:texto colorido}}
+ *   [texto](https://link)   {{verde:texto colorido}}   {{@idDaPessoa:Nome}} (menção)
  *   - item de lista   1. item numerado   > citação
  *
  * Aqui fica o que serve aos dois lados (navegador e servidor): a leitura das
@@ -23,6 +23,20 @@ export type NomeCor = (typeof CORES_TEXTO)[number]['nome'];
 
 export const MARCA_COR = /\{\{(vermelho|laranja|verde|azul|roxo|cinza):([^\n]+?)\}\}/;
 
+/** Menção a alguém: {{@id:Nome}}. O nome vai junto para aparecer mesmo sem a lista de pessoas. */
+export const MARCA_MENCAO = /\{\{@([a-z0-9]{10,40}):([^\n{}]{1,80}?)\}\}/;
+
+/** A marca de uma menção, com o nome limpo (sem chaves nem quebras, que quebrariam a marca). */
+export function marcaDeMencao(id: string, nome: string): string {
+  const limpo = nome.replace(/[{}\r\n]/g, '').replace(/\s+/g, ' ').trim().slice(0, 80) || 'alguém';
+  return `{{@${id}:${limpo}}}`;
+}
+
+/** Quem foi mencionado no texto (ids, sem repetir). */
+export function mencionados(texto: string): string[] {
+  return [...new Set([...texto.matchAll(new RegExp(MARCA_MENCAO.source, 'g'))].map((m) => m[1]))];
+}
+
 /* ── Leitura das marcas ────────────────────────────────────────────────── */
 
 export type Trecho =
@@ -30,7 +44,8 @@ export type Trecho =
   | { t: 'codigo'; v: string }
   | { t: 'link'; href: string; filhos: Trecho[] }
   | { t: 'negrito' | 'italico' | 'tachado'; filhos: Trecho[] }
-  | { t: 'cor'; cor: NomeCor; filhos: Trecho[] };
+  | { t: 'cor'; cor: NomeCor; filhos: Trecho[] }
+  | { t: 'mencao'; id: string; nome: string };
 
 export type Bloco =
   | { t: 'paragrafo'; trechos: Trecho[] }
@@ -47,6 +62,7 @@ const EM_LINHA = new RegExp([
   '(?<![\\p{L}\\p{N}~])~(?=\\S)([^~\\n]*?\\S)~(?![\\p{L}\\p{N}~])', //   6 tachado
   '(https?:\\/\\/[^\\s<>"]*[^\\s<>".,;:!?)\\]\'"*_~`{}]|www\\.[^\\s<>"]*[^\\s<>".,;:!?)\\]\'"*_~`{}])', // 7 endereço solto
   MARCA_COR.source, //                                            8 cor, 9 texto
+  MARCA_MENCAO.source, //                                         10 id, 11 nome
 ].join('|'), 'gu');
 
 export function lerTrechos(texto: string): Trecho[] {
@@ -64,6 +80,7 @@ export function lerTrechos(texto: string): Trecho[] {
       const href = m[7].startsWith('www.') ? `https://${m[7]}` : m[7];
       saida.push({ t: 'link', href, filhos: [{ t: 'texto', v: m[7] }] });
     } else if (m[8] !== undefined) saida.push({ t: 'cor', cor: m[8] as NomeCor, filhos: lerTrechos(m[9]) });
+    else if (m[10] !== undefined) saida.push({ t: 'mencao', id: m[10], nome: m[11] });
     ultimo = i + m[0].length;
   }
   if (ultimo < texto.length) saida.push({ t: 'texto', v: texto.slice(ultimo) });
@@ -113,7 +130,7 @@ export function lerBlocos(texto: string): Bloco[] {
 /* ── Texto sem marcas (prévias, avisos, citações) ─────────────────────── */
 
 function trechosEmTexto(trechos: Trecho[]): string {
-  return trechos.map((t) => ('v' in t ? t.v : trechosEmTexto(t.filhos))).join('');
+  return trechos.map((t) => (t.t === 'mencao' ? `@${t.nome}` : 'v' in t ? t.v : trechosEmTexto(t.filhos))).join('');
 }
 
 export function semFormatacao(texto: string): string {
@@ -139,8 +156,14 @@ function trechosEmHtml(trechos: Trecho[]): string {
       case 'italico': return `<i>${trechosEmHtml(t.filhos)}</i>`;
       case 'tachado': return `<s>${trechosEmHtml(t.filhos)}</s>`;
       case 'cor': return `<span style="color: ${hexDaCor(t.cor)}">${trechosEmHtml(t.filhos)}</span>`;
+      case 'mencao': return htmlDeMencao(t.id, t.nome);
     }
   }).join('');
+}
+
+/** A menção dentro do editor: um bloquinho só (apaga inteiro, não dá para editar o nome por dentro). */
+export function htmlDeMencao(id: string, nome: string): string {
+  return `<span class="mencao-editor" contenteditable="false" data-mencao="${escapar(id)}" data-nome="${escapar(nome)}">@${escapar(nome)}</span>`;
 }
 
 /** O texto com marcas, como HTML para o editor (para editar uma mensagem já enviada). */
@@ -164,7 +187,7 @@ export function marcasParaHtml(texto: string): string {
 const ESPACO_DURO = String.fromCharCode(0xa0);
 const ESPACO_ZERO = String.fromCharCode(0x200b);
 
-type Estilo = { b?: boolean; i?: boolean; s?: boolean; code?: boolean; cor?: NomeCor; href?: string };
+type Estilo = { b?: boolean; i?: boolean; s?: boolean; code?: boolean; cor?: NomeCor; href?: string; mencao?: boolean };
 type Pedaco = { v: string; e: Estilo };
 type Linha = { prefixo: string; pedacos: Pedaco[]; bruta?: boolean };
 
@@ -178,7 +201,8 @@ function nomeDaCor(css: string): NomeCor | undefined {
 }
 
 const mesmoEstilo = (a: Estilo, b: Estilo) =>
-  !!a.b === !!b.b && !!a.i === !!b.i && !!a.s === !!b.s && !!a.code === !!b.code && a.cor === b.cor && a.href === b.href;
+  !!a.b === !!b.b && !!a.i === !!b.i && !!a.s === !!b.s && !!a.code === !!b.code && a.cor === b.cor && a.href === b.href
+  && !a.mencao && !b.mencao;
 
 function pedacosEmMarcas(pedacos: Pedaco[]): string {
   // Junta pedaços vizinhos com o mesmo estilo (senão sairia *neg**rito*).
@@ -189,6 +213,8 @@ function pedacosEmMarcas(pedacos: Pedaco[]): string {
   }
   return juntos.map(({ v, e }) => {
     if (!v) return '';
+    // A menção já é a marca pronta e fica de fora das outras.
+    if (e.mencao) return v;
     // Espaços nas pontas ficam fora das marcas (senão a formatação não pega).
     const ini = v.match(/^\s*/)![0];
     const fim = v.slice(ini.length).match(/\s*$/)![0];
@@ -232,6 +258,10 @@ export function editorParaMarcas(raiz: HTMLElement): string {
     }
     if (!(no instanceof HTMLElement)) return;
     const tag = no.tagName;
+    if (no.dataset.mencao) {
+      linhaAtual().pedacos.push({ v: marcaDeMencao(no.dataset.mencao, no.dataset.nome ?? no.textContent?.replace(/^@/, '') ?? ''), e: { mencao: true } });
+      return;
+    }
     if (tag === 'BR') {
       // O <br> no fim de um bloco é só o "segura-lugar" do navegador.
       const ultimoDoBloco = !no.nextSibling && no.parentElement !== raiz && ehBloco(no.parentElement!);

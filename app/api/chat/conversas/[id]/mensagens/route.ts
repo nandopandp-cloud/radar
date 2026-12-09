@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import {
+  soMencoesDaConversa,
   avisar, confirmarArquivoChat, CONVERSA_NAO_ENCONTRADA, idsDosParticipantes, mensagemUI, negado,
   participacao, SELECAO_MENSAGEM, sessaoDoChat, type ArquivoConfirmado,
 } from '@/lib/chat-servidor';
@@ -63,7 +64,7 @@ export async function POST(req: Request, { params }: Ctx) {
   if (!eu) return negado(CONVERSA_NAO_ENCONTRADA);
 
   const corpo = await req.json().catch(() => null);
-  const texto = limparTexto(corpo?.texto);
+  const texto = await soMencoesDaConversa(limparTexto(corpo?.texto), id);
   const comArquivo = corpo?.arquivo !== undefined && corpo?.arquivo !== null;
   const gif = corpo?.gif ? gifValido(corpo.gif) : null;
   if (corpo?.gif && !gif) return NextResponse.json({ erro: 'GIF inválido.' }, { status: 400 });

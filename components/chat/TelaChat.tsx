@@ -10,9 +10,10 @@ import {
 } from '@/components/icones';
 import { ReacoesMensagem } from '@/components/chat/ReacoesMensagem';
 import { SeletorEmoji } from '@/components/chat/SeletorEmoji';
+import { SeletorReacao } from '@/components/chat/SeletorReacao';
 import { SeletorGif } from '@/components/chat/SeletorGif';
 import { TextoFormatado } from '@/components/chat/TextoFormatado';
-import { CORES_TEXTO } from '@/lib/formato';
+import { CORES_TEXTO, mencionados } from '@/lib/formato';
 import { criarSalaDoMeet, meetConfigurado } from '@/lib/google-meet';
 import { EditorMensagem, type EditorHandle, type EstadoFormato } from '@/components/chat/EditorMensagem';
 import { VisualizadorImagem } from '@/components/chat/VisualizadorImagem';
@@ -134,6 +135,9 @@ export function TelaChat({
                   </span>
                   <span className="chat-item-linha">
                     <span className="chat-item-previa">{previaDaMensagem(c.ultima, meuId, c.tipo === 'GRUPO')}</span>
+                    {c.mencoes > 0 && (
+                      <span className="chat-item-mencao" title="Você foi mencionado" aria-label={`${c.mencoes} ${c.mencoes === 1 ? 'menção' : 'menções'} a você`}>@</span>
+                    )}
                     {c.naoLidas > 0 && <span className="chat-item-conta">{c.naoLidas > 99 ? '99+' : c.naoLidas}</span>}
                   </span>
                 </span>
@@ -213,6 +217,15 @@ export function Conversa({
   const grupo = conversa.tipo === 'GRUPO';
   const outra = outraPessoa(conversa, meuId);
   const bloqueada = !grupo && (!outra || !outra.ativo);
+  /** Quem dá para marcar com @: as pessoas ativas da conversa, menos eu. */
+  const { avatarDe } = chat;
+  const mencionaveis = useMemo(
+    () => conversa.participantes
+      .filter((p) => p.ativo && p.id !== meuId)
+      .map((p) => ({ id: p.id, nome: p.nome, avatar: avatarDe(p.id) }))
+      .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')),
+    [conversa.participantes, meuId, avatarDe],
+  );
 
   const [mensagens, setMensagens] = useState<MensagemUI[] | null>(null);
   const [temMais, setTemMais] = useState(false);
@@ -912,7 +925,10 @@ export function Conversa({
             rotulo="Mais opções da conversa"
             acoes={[
               { rotulo: 'Selecionar mensagens', aoEscolher: () => { cancelarEdicao(); setRespondendo(null); setSelecao([]); } },
-              { rotulo: 'Apagar conversa', perigo: true, separar: true, aoEscolher: () => void apagarConversa() },
+              // Apagar conversa é só para administradores (a regra vale também no servidor).
+              ...(chat.podeApagarConversas
+                ? [{ rotulo: 'Apagar conversa', perigo: true, separar: true, aoEscolher: () => void apagarConversa() }]
+                : []),
             ]}
           />
         </span>
@@ -1120,6 +1136,7 @@ export function Conversa({
               )}
               <EditorMensagem
                 ref={campo}
+                pessoas={mencionaveis}
                 rotulo="Mensagem"
                 placeholder={anexos.length > 0
                   ? 'Escreva uma legenda (opcional)'
@@ -1170,7 +1187,7 @@ export function Conversa({
                 >
                   <IconeEmoji size={19} />
                 </button>
-                {emojis && <SeletorEmoji aoEscolher={inserirEmoji} aoFechar={fecharEmojis} />}
+                {emojis && <SeletorEmoji aoEscolher={inserirEmoji} aoFechar={fecharEmojis} aoIrParaBusca={() => campo.current?.guardarSelecao()} />}
                 {!editando && (
                   <button
                     className={`btn-icone chat-gif-botao${buscandoGif ? ' ativo' : ''}`}
@@ -1273,9 +1290,14 @@ function Balao({
   const soImagem = m.arquivo !== null && ehImagem(m.arquivo) && !m.texto;
   const reacoes = m.apagada ? [] : (m.reacoes ?? []);
   const minhaAtual = minhaReacao(reacoes, meuId);
+  // Mensagem de outra pessoa que me marcou com @: o balão ganha destaque.
+  const mencionaMe = !minha && !m.apagada && Boolean(m.texto) && mencionados(m.texto).includes(meuId);
+  /** O "+" aberto: o botão onde o seletor de emojis se prende. */
+  const [maisReacoes, setMaisReacoes] = useState<HTMLElement | null>(null);
+  const fecharMaisReacoes = useCallback(() => setMaisReacoes(null), []);
   return (
     <div
-      className={`chat-msg${minha ? ' minha' : ''}${continua ? ' continua' : ''}${selecionada && !modoSelecao ? ' selecionada' : ''}${modoSelecao ? ' em-selecao' : ''}${marcada ? ' marcada' : ''}${modoSelecao && !podeReagir ? ' nao-marcavel' : ''}`}
+      className={`chat-msg${maisReacoes ? ' reagindo' : ''}${mencionaMe ? ' mencionou-me' : ''}${minha ? ' minha' : ''}${continua ? ' continua' : ''}${selecionada && !modoSelecao ? ' selecionada' : ''}${modoSelecao ? ' em-selecao' : ''}${marcada ? ' marcada' : ''}${modoSelecao && !podeReagir ? ' nao-marcavel' : ''}`}
       data-msg={m.id}
       onClickCapture={modoSelecao ? (e) => {
         // Na seleção, clicar em qualquer ponto da linha marca ou desmarca (e não abre imagem, link etc.).
@@ -1346,7 +1368,7 @@ function Balao({
             )}
             {m.texto && (
               <div className={`chat-texto${soEmoji(m.texto) ? ' so-emoji' : ''}`}>
-                {soEmoji(m.texto) ? m.texto : <TextoFormatado texto={m.texto} />}
+                {soEmoji(m.texto) ? m.texto : <TextoFormatado texto={m.texto} meuId={meuId} />}
               </div>
             )}
             </>
@@ -1373,6 +1395,24 @@ function Balao({
                 {r.emoji}
               </button>
             ))}
+            <button
+              type="button"
+              className={`chat-reagir chat-reagir-mais${maisReacoes ? ' ativo' : ''}${minhaAtual && !REACOES.some((r) => r.emoji === minhaAtual) ? ' com-minha' : ''}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                const botao = e.currentTarget;
+                setMaisReacoes((atual) => (atual ? null : botao));
+              }}
+              aria-label="Mais reações"
+              aria-expanded={Boolean(maisReacoes)}
+              title="Mais reações"
+            >
+              {/* A própria reação, se for uma das "outras", aparece no lugar do +. */}
+              {minhaAtual && !REACOES.some((r) => r.emoji === minhaAtual) ? minhaAtual : <IconeMais size={16} />}
+            </button>
+            {maisReacoes && (
+              <SeletorReacao ancora={maisReacoes} minha={minhaAtual} aoEscolher={aoReagir} aoFechar={fecharMaisReacoes} />
+            )}
             <span className="chat-acoes-divisa" aria-hidden />
             <button
               className="btn-icone"

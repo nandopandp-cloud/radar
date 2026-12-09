@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { createPortal } from 'react-dom';
 import { Avatar } from '@/components/Avatar';
 import { REACOES, type ReacaoUI } from '@/lib/chat';
+import { nomeDoEmoji } from '@/lib/emojis';
 
 const LARGURA = 232;
 const ATRASO_ABRIR_MS = 180;
@@ -46,7 +47,7 @@ export function ReacoesMensagem({
     <div className="chat-reacoes">
       {reacoes.map((r) => {
         const minhaEsta = r.emoji === minha;
-        const nome = REACOES.find((x) => x.emoji === r.emoji)?.nome ?? 'Reação';
+        const nome = REACOES.find((x) => x.emoji === r.emoji)?.nome ?? nomeDoEmoji(r.emoji);
         const nomes = r.pessoas.map((p) => (p.id === meuId ? 'você' : p.nome)).join(', ');
         return (
           <button
@@ -115,7 +116,7 @@ function QuemReagiu({
 }) {
   const caixa = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number; embaixo: boolean } | null>(null);
-  const nome = REACOES.find((x) => x.emoji === reacao.emoji)?.nome ?? 'Reação';
+  const nome = REACOES.find((x) => x.emoji === reacao.emoji)?.nome ?? nomeDoEmoji(reacao.emoji);
   // Eu primeiro, depois na ordem em que reagiram.
   const pessoas = [...reacao.pessoas].sort((a, b) => Number(b.id === meuId) - Number(a.id === meuId));
 
