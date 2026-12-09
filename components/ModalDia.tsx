@@ -1,5 +1,6 @@
 'use client';
 
+import { SeloNova } from '@/components/NovidadesDemandas';
 import { useEffect } from 'react';
 import { IconeMais, IconeRepetir, IconeX } from '@/components/icones';
 import { COR_SITUACAO, PESO_SITUACAO, ROTULO_SITUACAO, situacaoDe } from '@/lib/dominio';
@@ -98,7 +99,7 @@ export function ModalDia({
                   />
                   <div className="dia-item-corpo">
                     <div className="dia-item-topo">
-                      <span className="dia-item-titulo">{d.titulo}</span>
+                      <span className="dia-item-titulo"><SeloNova demandaId={d.id} />{d.titulo}</span>
                       <span className={`selo selo-${situacao}`}>{ROTULO_SITUACAO[situacao]}</span>
                     </div>
                     {d.descricao && <div className="dia-item-desc">{d.descricao}</div>}

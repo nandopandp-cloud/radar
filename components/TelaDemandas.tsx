@@ -1,5 +1,6 @@
 'use client';
 
+import { SeloNova } from '@/components/NovidadesDemandas';
 import { useEffect, useMemo, useState } from 'react';
 import {
   IconeBusca, IconeControles, IconeFiltro, IconeLista, IconeMais, IconeQuadro, IconeUsuario,
@@ -469,7 +470,7 @@ export function TelaDemandas({
                       <div className="linha" style={{ gap: 9, flexWrap: 'nowrap' }}>
                         <span className="ponto" style={{ background: COR_SITUACAO[situacao] }} />
                         <div>
-                          <div className="celula-titulo">{d.titulo}</div>
+                          <div className="celula-titulo"><SeloNova demandaId={d.id} />{d.titulo}</div>
                           {d.descricao && <div className="celula-sub">{d.descricao}</div>}
                         </div>
                       </div>

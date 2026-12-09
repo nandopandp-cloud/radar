@@ -4,6 +4,7 @@ import { sessaoAtual } from '@/lib/auth';
 import { diaParaDate, paraDiaISO } from '@/lib/datas';
 import { ehOrigem, ehPrioridade, ehStatus } from '@/lib/dominio';
 import { registrarAtividade } from '@/lib/registrar-atividade';
+import { registrarNovidades } from '@/lib/novidades-demanda';
 import {
   escopoDaLista, INCLUDE_LISTA, lerMarcaLista, marcaDaLista, mesmaMarca, mudancasNaLista, ORDEM_LISTA,
 } from '@/lib/demandas-lista';
@@ -118,5 +119,9 @@ export async function POST(req: Request) {
   });
 
   await registrarAtividade(sessao.sub);
+  // Lançada para outra pessoa: selo de "nova" para ela até abrir.
+  if (autorId !== sessao.sub) {
+    await registrarNovidades(demanda, [{ usuarioId: autorId, motivo: 'nova' }], { id: sessao.sub, nome: sessao.nome });
+  }
   return NextResponse.json(demanda, { status: 201 });
 }

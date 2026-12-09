@@ -1,5 +1,6 @@
 'use client';
 
+import { SeloNova } from '@/components/NovidadesDemandas';
 import { useMemo, useState } from 'react';
 import { Calendario } from '@/components/Calendario';
 import { MiniCalendario } from '@/components/MiniCalendario';
@@ -268,7 +269,7 @@ export function TelaCalendario({
                     <button className="lista-dia-item" onClick={() => aoAbrirDemanda(item.d)}>
                       <span className="ponto" style={{ background: COR_SITUACAO[item.situacao] }} />
                       <span className="lista-dia-texto">
-                        <span className="lista-dia-titulo">{item.d.titulo}</span>
+                        <span className="lista-dia-titulo"><SeloNova demandaId={item.d.id} />{item.d.titulo}</span>
                         <MetaDemanda d={item.d} situacao={item.situacao} hoje={hoje} />
                       </span>
                       <IconeDireita size={18} className="lista-dia-seta" />
@@ -295,7 +296,7 @@ export function TelaCalendario({
                   <button key={d.id} className="agenda-item" onClick={() => aoAbrirDemanda(d)}>
                     <span className="ponto" style={{ background: COR_SITUACAO[situacao] }} />
                     <span className="agenda-texto">
-                      <span className="agenda-titulo">{d.titulo}</span>
+                      <span className="agenda-titulo"><SeloNova demandaId={d.id} />{d.titulo}</span>
                       <span className="agenda-sub">
                         {ROTULO_SITUACAO[situacao]}
                         <span className="agenda-separador">•</span>

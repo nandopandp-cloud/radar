@@ -1,5 +1,6 @@
 'use client';
 
+import { SeloNova } from '@/components/NovidadesDemandas';
 import { useMemo, useState } from 'react';
 import {
   IconeAlerta, IconeBalao, IconeBandeira, IconeCalendario, IconeCheck, IconeRelogio, IconeUsuario,
@@ -63,7 +64,7 @@ function CartaoCelular({
     >
       <div className="qc-cartao-titulo">
         <span className="ponto" />
-        <h3>{demanda.titulo}</h3>
+        <h3><SeloNova demandaId={demanda.id} />{demanda.titulo}</h3>
       </div>
       <span className={`qc-prioridade prioridade-${demanda.prioridade}`}>
         {ROTULO_PRIORIDADE[demanda.prioridade as Prioridade] ?? demanda.prioridade}

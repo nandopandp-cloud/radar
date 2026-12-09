@@ -37,9 +37,12 @@ export function Casca({
   aba,
   aoTrocarAba,
   atrasadas,
+  novas = 0,
   aoNovaDemanda,
   children,
 }: {
+  /** Demandas novas para a pessoa, ainda não abertas (selo em Calendário e Demandas). */
+  novas?: number;
   sessao: SessaoUI;
   aba: Aba;
   aoTrocarAba: (a: Aba) => void;
@@ -115,7 +118,14 @@ export function Casca({
       aria-current={aba === id}
       onClick={() => aoTrocarAba(id)}
     >
-      <Icone size={22} />
+      <span className="barra-inferior-icone">
+        <Icone size={22} />
+        {novas > 0 && (id === 'calendario' || id === 'demandas') && (
+          <span className="barra-inferior-badge" aria-label={`${novas} ${novas === 1 ? 'demanda nova' : 'demandas novas'}`}>
+            {novas > 99 ? '99+' : novas}
+          </span>
+        )}
+      </span>
       <span>{rotulo}</span>
     </button>
   );
@@ -180,6 +190,15 @@ export function Casca({
                 <span className="nav-rotulo">{nome}</span>
                 {id === 'alertas' && atrasadas > 0 && (
                   <span className="nav-badge">{atrasadas}</span>
+                )}
+                {(id === 'calendario' || id === 'demandas') && novas > 0 && (
+                  <span
+                    className="nav-badge nav-badge-novas"
+                    title={`${novas} ${novas === 1 ? 'demanda nova' : 'demandas novas'} para você`}
+                    aria-label={`${novas} ${novas === 1 ? 'demanda nova' : 'demandas novas'}`}
+                  >
+                    {novas > 99 ? '99+' : novas}
+                  </span>
                 )}
                 {id === 'chat' && naoLidas > 0 && (
                   <span className="nav-badge nav-badge-chat">{naoLidas > 99 ? '99+' : naoLidas}</span>

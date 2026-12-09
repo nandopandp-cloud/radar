@@ -1,5 +1,6 @@
 'use client';
 
+import { SeloNova } from '@/components/NovidadesDemandas';
 import { useMemo } from 'react';
 import {
   COR_SITUACAO, PESO_SITUACAO, ROTULO_SITUACAO, situacaoDe, type Situacao,
@@ -195,6 +196,7 @@ export function Calendario({
                       <span className="cal-item" key={d.id} title={d.titulo}>
                         <span className="ponto" style={{ background: COR_SITUACAO[situacao] }} />
                         <span className="cal-item-texto">{d.titulo}</span>
+                        <SeloNova demandaId={d.id} compacto />
                       </span>
                     ))}
                     {prev.slice(0, Math.max(0, 2 - lista.length)).map((p) => (

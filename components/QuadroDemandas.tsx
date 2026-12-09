@@ -1,5 +1,6 @@
 'use client';
 
+import { SeloNova } from '@/components/NovidadesDemandas';
 import { useMemo, useRef, useState } from 'react';
 import { Avatar } from '@/components/Avatar';
 import {
@@ -79,7 +80,7 @@ function Cartao({
       aria-label={`${demanda.titulo}. Entrega em ${formatarDiaCurto(prazo)}.`}
     >
       <div className="quadro-cartao-topo">
-        <h3 className="quadro-cartao-titulo">{demanda.titulo}</h3>
+        <h3 className="quadro-cartao-titulo"><SeloNova demandaId={demanda.id} />{demanda.titulo}</h3>
         {demanda.categoria && (
           <span className="selo selo-categoria quadro-cartao-categoria">{demanda.categoria}</span>
         )}

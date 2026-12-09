@@ -55,6 +55,7 @@ model Usuario {
   conversas         ParticipanteConversa[]
   mensagensChat     Mensagem[]
   reacoesChat       ReacaoMensagem[]
+  novidadesDemanda  NovidadeDemanda[]
 
   @@index([ativo])
 }
@@ -113,6 +114,7 @@ model Demanda {
   comentarios  Comentario[]
   historicoPrazo Reagendamento[]
   colaboradores Colaborador[]
+  novidades     NovidadeDemanda[]
 
   /// Preenchido quando a demanda nasceu de uma regra de recorrência.
   recorrenciaId String?
@@ -641,5 +643,22 @@ model ReacaoMensagem {
   criadaEm   DateTime @default(now())
 
   @@id([mensagemId, usuarioId])
+  @@index([usuarioId])
+}
+
+/// Demanda nova para alguém: lançada ou passada para a pessoa, ou com ela
+/// como colaboradora. Some quando a pessoa abre a demanda (ou ela é apagada).
+model NovidadeDemanda {
+  demandaId String
+  demanda   Demanda  @relation(fields: [demandaId], references: [id], onDelete: Cascade)
+  usuarioId String
+  usuario   Usuario  @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  /// Quem lançou/passou (nome, para o aviso).
+  porNome   String?
+  /// 'nova' (lançada para a pessoa), 'passada' (veio de outra pessoa) ou 'colaboracao'.
+  motivo    String   @default("nova")
+  criadoEm  DateTime @default(now())
+
+  @@id([demandaId, usuarioId])
   @@index([usuarioId])
 }

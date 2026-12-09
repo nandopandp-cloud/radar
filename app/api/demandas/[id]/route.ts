@@ -1,3 +1,4 @@
+import { registrarNovidades } from '@/lib/novidades-demanda';
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { sessaoAtual } from '@/lib/auth';
@@ -199,6 +200,17 @@ export async function PATCH(req: Request, { params }: Ctx) {
     });
   });
   await registrarAtividade(check.sessao.sub);
+
+  // Quem passou a ter a demanda (responsável novo ou colaborador novo) ganha o selo de novidade.
+  const antes = new Set(check.demanda.colaboradores.map((c) => c.usuarioId));
+  const novidades: { usuarioId: string; motivo: 'passada' | 'colaboracao' }[] = [];
+  if (novoAutorId) novidades.push({ usuarioId: novoAutorId, motivo: 'passada' });
+  for (const c of demanda.colaboradores) {
+    if (!antes.has(c.usuario.id) && c.usuario.id !== check.demanda.autorId) {
+      novidades.push({ usuarioId: c.usuario.id, motivo: 'colaboracao' });
+    }
+  }
+  await registrarNovidades(demanda, novidades, { id: check.sessao.sub, nome: check.sessao.nome });
   return NextResponse.json(demanda);
 }
 
