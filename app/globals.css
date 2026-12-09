@@ -541,6 +541,17 @@ button.resumo-linha:hover { border-color: var(--borda-forte); transform: transla
 .entrada:focus, .selecao:focus, .area:focus {
   outline: none; border-color: var(--marca); box-shadow: 0 0 0 3px rgba(37, 99, 235, .12);
 }
+/* Seta própria em todos os seletores: a nativa muda de lugar conforme o
+   sistema e a largura do campo (colada na borda nos campos de largura automática). */
+.selecao {
+  appearance: none; -webkit-appearance: none; -moz-appearance: none;
+  padding-right: 38px; cursor: pointer; text-overflow: ellipsis;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 12px center; background-size: 16px;
+}
+.selecao:hover { border-color: var(--tinta-tenue); }
+.selecao:focus { border-color: var(--marca); }
+.selecao:disabled { cursor: default; opacity: .6; }
 .area { resize: vertical; min-height: 82px; font-family: inherit; }
 
 .campo-senha { position: relative; }
@@ -1635,7 +1646,7 @@ button.resumo-linha:hover { border-color: var(--borda-forte); transform: transla
 }
 .selecao-com-avatar:focus-within, .selecao-com-ponto:focus-within { border-color: var(--marca); }
 .selecao-com-avatar .selecao, .selecao-com-ponto .selecao {
-  border: none; background: none; padding-left: 0; flex: 1; min-width: 0;
+  border: none; background-color: transparent; padding-left: 0; flex: 1; min-width: 0;
 }
 .selecao-com-avatar.somente-leitura {
   padding: 9px 11px; font-size: 14px; color: var(--tinta-media);
@@ -3558,7 +3569,7 @@ button.resumo-linha:hover { border-color: var(--borda-forte); transform: transla
 /* ══ Responsável e colaboradores (gaveta da demanda) ════════════════════ */
 .selecao-inline {
   width: auto; max-width: 100%; padding: 5px 30px 5px 10px; font-size: 13.5px;
-  border-radius: 8px;
+  border-radius: 8px; background-position: right 9px center; background-size: 14px;
 }
 .propriedade-valor.colaboradores { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; }
 .colaborador {
@@ -4893,7 +4904,7 @@ a.chat-arq-nome:hover { text-decoration: underline !important; }
 .vpn-maquina-evento, .vpn-maquina-versao { font-size: 11.5px; color: var(--tinta-tenue); }
 
 .vpn-massa { display: flex; align-items: center; gap: 10px; padding: 12px 18px; border-bottom: 1px solid var(--borda); flex-wrap: wrap; background: var(--fundo); }
-.vpn-massa .selecao { width: auto; min-width: 180px; }
+.vpn-massa .selecao { width: auto; min-width: 210px; }
 .vpn-check { display: inline-flex; align-items: center; gap: 7px; font-size: 13.5px; font-weight: 600; margin-right: auto; }
 .vpn-pessoa-texto { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 14px; }
 .vpn-pessoa-texto small { color: var(--tinta-suave); font-size: 12.5px; }

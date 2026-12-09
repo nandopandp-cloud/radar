@@ -404,7 +404,7 @@ function Colaboradores({ painel, notificar, depois }: PropsSecao) {
               </small>
             </span>
             <select className="selecao vpn-pessoa-perfil" value={c.perfilId ?? ''} onChange={(e) => void trocarPerfil([c.id], e.target.value)} aria-label={`Perfil de ${c.nome}`}>
-              {painel.perfis.map((p) => <option key={p.id} value={p.id}>{p.nome}{p.padrao ? ' (padrão)' : ''}</option>)}
+              {painel.perfis.map((p) => <option key={p.id} value={p.id}>{p.nome}{p.padrao && p.nome.toLowerCase() !== 'padrão' ? ' (padrão)' : ''}</option>)}
             </select>
             {c.liberadoAte ? (
               <button className="btn btn-secundario btn-pequeno" onClick={() => void encerrarLiberacao(c)}>Encerrar liberação</button>
