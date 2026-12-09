@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { LogoRadar, MarcaRadar } from '@/components/Logo';
 import {
   IconeBalao, IconeCalendario, IconeDuploEsquerda, IconeEquipe, IconeGrafico, IconeLampada,
-  IconeLista, IconeMais, IconeMenu, IconePasta, IconeSair, IconeSino, IconeUsuario,
+  IconeEscudo, IconeLista, IconeMais, IconeMenu, IconePasta, IconeSair, IconeSino, IconeUsuario,
 } from '@/components/icones';
 import { Avatar } from '@/components/Avatar';
 import { RodapeCreditos } from '@/components/RodapeCreditos';
@@ -14,14 +14,14 @@ import { apagarGuardados } from '@/lib/guardado-local';
 import type { SessaoUI } from '@/lib/tipos';
 
 export type Aba =
-  | 'painel' | 'calendario' | 'demandas' | 'arquivos' | 'chat' | 'alertas' | 'equipe' | 'perfil';
+  | 'painel' | 'calendario' | 'demandas' | 'arquivos' | 'chat' | 'alertas' | 'equipe' | 'vpn' | 'perfil';
 
 /** Preferência de barra recolhida, para reabrir o app do mesmo jeito. */
 const CHAVE_RECOLHIDA = 'radar_barra_recolhida';
 
 const ITENS: {
   id: Aba; rotulo: string; Icone: typeof IconeCalendario;
-  soAdmin?: boolean; soDocumentos?: boolean; soChat?: boolean;
+  soAdmin?: boolean; soDocumentos?: boolean; soChat?: boolean; soVpn?: boolean;
 }[] = [
   { id: 'painel', rotulo: 'Dashboard', Icone: IconeGrafico, soAdmin: true },
   { id: 'calendario', rotulo: 'Calendário', Icone: IconeCalendario },
@@ -30,6 +30,7 @@ const ITENS: {
   { id: 'chat', rotulo: 'Conversas', Icone: IconeBalao, soChat: true },
   { id: 'alertas', rotulo: 'Alertas', Icone: IconeSino, soAdmin: true },
   { id: 'equipe', rotulo: 'Equipe', Icone: IconeEquipe, soAdmin: true },
+  { id: 'vpn', rotulo: 'Radar VPN', Icone: IconeEscudo, soVpn: true },
 ];
 
 export function Casca({
@@ -38,11 +39,14 @@ export function Casca({
   aoTrocarAba,
   atrasadas,
   novas = 0,
+  pendenciasVpn = 0,
   aoNovaDemanda,
   children,
 }: {
   /** Demandas novas para a pessoa, ainda não abertas (selo em Calendário e Demandas). */
   novas?: number;
+  /** Radar VPN: pedidos esperando resposta + alertas não vistos. */
+  pendenciasVpn?: number;
   sessao: SessaoUI;
   aba: Aba;
   aoTrocarAba: (a: Aba) => void;
@@ -81,6 +85,7 @@ export function Casca({
     (!i.soAdmin || sessao.perfil === 'ADMIN')
     && (!i.soDocumentos || Boolean(sessao.documentos))
     && (!i.soChat || Boolean(sessao.chat))
+    && (!i.soVpn || Boolean(sessao.vpn))
   ));
   const chat = useChat();
   const naoLidas = chat?.ativo ? chat.naoLidas : 0;
@@ -190,6 +195,9 @@ export function Casca({
                 <span className="nav-rotulo">{nome}</span>
                 {id === 'alertas' && atrasadas > 0 && (
                   <span className="nav-badge">{atrasadas}</span>
+                )}
+                {id === 'vpn' && pendenciasVpn > 0 && (
+                  <span className="nav-badge" title="Pedidos e alertas do Radar VPN">{pendenciasVpn > 99 ? '99+' : pendenciasVpn}</span>
                 )}
                 {(id === 'calendario' || id === 'demandas') && novas > 0 && (
                   <span

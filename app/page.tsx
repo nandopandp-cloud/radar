@@ -21,6 +21,7 @@ export default async function Pagina() {
       ativo: true,
       recursosExperimentais: true,
       gestorDocumentos: true,
+      gestorVpn: true,
       _count: { select: { compartilhamentos: true } },
     },
   });
@@ -41,6 +42,8 @@ export default async function Pagina() {
         personificadoPor: sessao.personificadoPor ?? null,
         // As conversas são particulares: ficam fechadas para quem entrou por link de acesso.
         chat: Boolean(usuario?.ativo && !sessao.personificadoPor && chatLiberadoPara(usuario)),
+        // Radar VPN: só quem cuida do módulo (o André) e a conta de teste; nunca por link de acesso.
+        vpn: Boolean(usuario?.ativo && !sessao.personificadoPor && (usuario?.gestorVpn || usuario?.recursosExperimentais)),
       }}
     />
   );

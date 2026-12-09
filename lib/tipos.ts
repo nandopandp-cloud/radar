@@ -67,6 +67,8 @@ export type SessaoUI = {
   documentos?: 'completo' | 'compartilhado' | null;
   /** Vê a aba Conversas (chat da equipe). */
   chat?: boolean;
+  /** Vê o módulo Radar VPN (só o André, e a conta de teste). */
+  vpn?: boolean;
 };
 
 

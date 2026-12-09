@@ -11,6 +11,7 @@ import { TelaAlertas } from '@/components/TelaAlertas';
 import { TelaEquipe } from '@/components/TelaEquipe';
 import { TelaArquivos } from '@/components/TelaArquivos';
 import { TelaPerfil } from '@/components/TelaPerfil';
+import { TelaVpn } from '@/components/TelaVpn';
 import { GavetaDemanda } from '@/components/GavetaDemanda';
 import { ModalNovaDemanda } from '@/components/ModalNovaDemanda';
 import { ModalDia } from '@/components/ModalDia';
@@ -32,7 +33,7 @@ import { calcularPrevistas, type RecorrenciaLista } from '@/lib/previstas';
 
 /** Abas que existem na URL. Vale conferir: ?aba= vem de fora e pode vir torto. */
 const ABAS: Aba[] = [
-  'painel', 'calendario', 'demandas', 'arquivos', 'alertas', 'equipe', 'perfil',
+  'painel', 'calendario', 'demandas', 'arquivos', 'alertas', 'equipe', 'vpn', 'perfil',
 ];
 
 export function App({ sessao }: { sessao: SessaoUI }) {
@@ -58,6 +59,8 @@ export function App({ sessao }: { sessao: SessaoUI }) {
       && !(['painel', 'alertas', 'equipe'].includes(abaDaUrl) && sessao.perfil !== 'ADMIN')
       // Documentos: só para quem tem a área liberada ou recebeu algo compartilhado.
       && !(abaDaUrl === 'arquivos' && !sessao.documentos)
+      // Radar VPN: só para quem cuida do módulo.
+      && !(abaDaUrl === 'vpn' && !sessao.vpn)
       ? (abaDaUrl as Aba)
       : abaPadrao;
 
@@ -174,6 +177,24 @@ export function App({ sessao }: { sessao: SessaoUI }) {
     return () => document.removeEventListener('visibilitychange', aoVoltar);
   }, [novidades, carregarNovidades, carregar]);
 
+  /* Radar VPN: pedidos e alertas esperando o André (selo na barra lateral). */
+  const [pendenciasVpn, setPendenciasVpn] = useState(0);
+  const carregarResumoVpn = useCallback(async () => {
+    if (!sessao.vpn) return;
+    const r = await fetch('/api/vpn/resumo', { cache: 'no-store' }).catch(() => null);
+    const d = r?.ok ? await r.json().catch(() => null) : null;
+    if (d) setPendenciasVpn((d.pedidos ?? 0) + (d.alertas ?? 0));
+  }, [sessao.vpn]);
+  useEffect(() => {
+    if (!sessao.vpn) return;
+    void carregarResumoVpn();
+    const ao = () => { if (document.visibilityState === 'visible') void carregarResumoVpn(); };
+    document.addEventListener('visibilitychange', ao);
+    // Pedido de mais tempo perto das 18:10 não pode esperar: confere a cada 2 min com a aba à vista.
+    const t = setInterval(ao, 120_000);
+    return () => { document.removeEventListener('visibilitychange', ao); clearInterval(t); };
+  }, [sessao.vpn, carregarResumoVpn]);
+
   /* Aviso na hora (pelo canal do chat): toast, lista e selos atualizados. */
   useEffect(() => {
     const ao = (e: Event) => {
@@ -275,6 +296,7 @@ export function App({ sessao }: { sessao: SessaoUI }) {
       aoTrocarAba={setAba}
       atrasadas={atrasadas}
       novas={novidades.length}
+      pendenciasVpn={pendenciasVpn}
       aoNovaDemanda={() => abrirNova(hoje)}
     >
     <ProvedorNovidades value={mapaNovidades}>
@@ -328,6 +350,8 @@ export function App({ sessao }: { sessao: SessaoUI }) {
         <TelaArquivos notificar={notificar} sessaoId={sessao.id} />
       ) : aba === 'alertas' && sessao.perfil === 'ADMIN' ? (
         <TelaAlertas sessao={sessao} notificar={notificar} aoDisparar={carregar} />
+      ) : aba === 'vpn' && sessao.vpn ? (
+        <TelaVpn notificar={notificar} aoMudarResumo={() => void carregarResumoVpn()} />
       ) : aba === 'perfil' ? (
         <TelaPerfil sessao={sessao} aoAtualizar={carregar} notificar={notificar} />
       ) : aba === 'equipe' && sessao.perfil === 'ADMIN' ? (

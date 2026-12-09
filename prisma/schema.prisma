@@ -57,6 +57,17 @@ model Usuario {
   reacoesChat       ReacaoMensagem[]
   novidadesDemanda  NovidadeDemanda[]
 
+  /// Radar VPN: quem cuida do módulo (o André; a conta de teste também vê).
+  gestorVpn         Boolean @default(false)
+  /// Perfil de acesso à internet nas máquinas desta pessoa (nulo = perfil padrão).
+  vpnPerfilId       String?
+  vpnPerfil         VpnPerfil? @relation(fields: [vpnPerfilId], references: [id], onDelete: SetNull)
+  vpnMaquinas       VpnMaquina[]
+  vpnPareamentos    VpnPareamento[]
+  vpnEventos        VpnEvento[]
+  vpnPedidos        VpnPedido[]
+  vpnLiberacoes     VpnLiberacaoHorario[]
+
   @@index([ativo])
 }
 
@@ -661,4 +672,141 @@ model NovidadeDemanda {
 
   @@id([demandaId, usuarioId])
   @@index([usuarioId])
+}
+
+/* ══ Radar VPN ══════════════════════════════════════════════════════════
+ * O agente instalado nas máquinas Windows da equipe: filtro de sites por
+ * categoria, desligamento no fim do expediente e registro de uso. O André
+ * controla tudo pelo módulo VPN do Radar. Ver docs/radar-vpn.md.
+ */
+
+/// Perfil de acesso: quais categorias ficam bloqueadas (ids de lib/vpn-categorias.ts).
+model VpnPerfil {
+  id           String   @id @default(cuid())
+  nome         String
+  descricao    String?
+  categorias   String[] @default([])
+  /// Quem não tem perfil escolhido usa este.
+  padrao       Boolean  @default(false)
+  criadoEm     DateTime @default(now())
+  atualizadoEm DateTime @updatedAt
+
+  usuarios Usuario[]
+  regras   VpnRegra[]
+}
+
+/// Exceção por site: liberar ou bloquear um domínio (e os subdomínios dele).
+model VpnRegra {
+  id            String     @id @default(cuid())
+  /// Nulo: vale para todos os perfis.
+  perfilId      String?
+  perfil        VpnPerfil? @relation(fields: [perfilId], references: [id], onDelete: Cascade)
+  dominio       String
+  /// 'liberar' ou 'bloquear'
+  acao          String
+  /// Por que existe (ex.: "Pedido da Sophia").
+  observacao    String?
+  criadoPorNome String
+  criadoEm      DateTime   @default(now())
+
+  @@index([perfilId])
+}
+
+/// Uma máquina com o agente instalado, de um colaborador.
+model VpnMaquina {
+  id           String    @id @default(cuid())
+  usuarioId    String
+  usuario      Usuario   @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  /// Nome do computador no Windows.
+  nome         String
+  windows      String?
+  versaoAgente String?
+  /// sha256 do token que o agente recebeu no pareamento (o token em si só existe na máquina).
+  tokenHash    String    @unique
+  ultimoSinal  DateTime?
+  /// Desativada: o token deixa de valer (máquina trocada, formatada…).
+  ativa        Boolean   @default(true)
+  criadoEm     DateTime  @default(now())
+
+  eventos VpnEvento[]
+  pedidos VpnPedido[]
+
+  @@index([usuarioId])
+}
+
+/// Código de uso único que liga uma máquina nova a um colaborador (vale 24 h).
+model VpnPareamento {
+  id            String    @id @default(cuid())
+  codigoHash    String    @unique
+  usuarioId     String
+  usuario       Usuario   @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  criadoPorNome String
+  expiraEm      DateTime
+  usadoEm       DateTime?
+  criadoEm      DateTime  @default(now())
+}
+
+/// Registro de uso e alertas: ligou, entrou, bloqueou a tela, desligou, religou fora do horário…
+model VpnEvento {
+  id         String     @id @default(cuid())
+  maquinaId  String
+  maquina    VpnMaquina @relation(fields: [maquinaId], references: [id], onDelete: Cascade)
+  usuarioId  String
+  usuario    Usuario    @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  tipo       String
+  /// Quando aconteceu, na hora confiável do agente (não no relógio da máquina).
+  em         DateTime
+  recebidoEm DateTime   @default(now())
+  /// Precisa da atenção do André (aparece no painel até ele marcar como visto).
+  alerta     Boolean    @default(false)
+  vistoEm    DateTime?
+  detalhe    Json?
+
+  @@index([maquinaId, em])
+  @@index([usuarioId, em])
+  @@index([alerta, vistoEm])
+}
+
+/// Pedido do colaborador: liberar um site ou mais tempo antes do desligamento.
+model VpnPedido {
+  id                String     @id @default(cuid())
+  maquinaId         String
+  maquina           VpnMaquina @relation(fields: [maquinaId], references: [id], onDelete: Cascade)
+  usuarioId         String
+  usuario           Usuario    @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  /// 'site' ou 'tempo'
+  tipo              String
+  dominio           String?
+  minutos           Int?
+  motivo            String?
+  /// 'pendente', 'aprovado' ou 'recusado'
+  status            String     @default("pendente")
+  respondidoPorNome String?
+  respondidoEm      DateTime?
+  criadoEm          DateTime   @default(now())
+
+  @@index([status, criadoEm])
+  @@index([usuarioId, criadoEm])
+}
+
+/// Tempo extra liberado pelo André: a máquina pode ficar ligada até `ate`.
+model VpnLiberacaoHorario {
+  id            String   @id @default(cuid())
+  usuarioId     String
+  usuario       Usuario  @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  ate           DateTime
+  criadoPorNome String
+  criadoEm      DateTime @default(now())
+
+  @@index([usuarioId, ate])
+}
+
+/// Horário permitido de uso (horário de Brasília) — uma linha só ("geral").
+model VpnConfig {
+  id              String   @id @default("geral")
+  inicio          String   @default("06:00")
+  fim             String   @default("18:10")
+  /// Religou fora do horário sem liberação: desliga depois destes segundos.
+  segundosReligar Int      @default(25)
+  atualizadoEm    DateTime @updatedAt
 }

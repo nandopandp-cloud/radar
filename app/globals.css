@@ -4834,3 +4834,164 @@ a.chat-arq-nome:hover { text-decoration: underline !important; }
 @media (prefers-reduced-motion: reduce) {
   .nav-badge-novas, .ponto-nova, .selo-nova-brilho { animation: none; }
 }
+
+/* ══ Radar VPN (módulo do André) ═══════════════════════════════════════ */
+.vpn-cabecalho { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 18px; flex-wrap: wrap; }
+.vpn-cabecalho .saudacao { display: flex; align-items: center; gap: 10px; }
+.vpn-cabecalho .saudacao svg { color: var(--marca); }
+.vpn-abas { display: flex; gap: 4px; margin-bottom: 18px; border-bottom: 1px solid var(--borda); overflow-x: auto; scrollbar-width: none; }
+.vpn-aba {
+  display: inline-flex; align-items: center; gap: 7px; padding: 10px 14px; border: none; background: none; cursor: pointer;
+  font: inherit; font-size: 14px; font-weight: 600; color: var(--tinta-suave); border-bottom: 2.5px solid transparent;
+  margin-bottom: -1px; white-space: nowrap;
+}
+.vpn-aba:hover { color: var(--tinta); }
+.vpn-aba.ativa { color: var(--marca); border-bottom-color: var(--marca); }
+.vpn-aba-conta { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--atrasada); color: #fff; font-size: 11px; display: grid; place-items: center; }
+.vpn-geral, .vpn-perfis { display: flex; flex-direction: column; gap: 18px; }
+.vpn-vazio { padding: 22px 16px; }
+.btn-link { border: none; background: none; padding: 0; color: var(--marca); font: inherit; font-weight: 600; cursor: pointer; text-decoration: underline; }
+
+.vpn-numeros { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.vpn-numero {
+  display: flex; flex-direction: column; gap: 2px; padding: 16px 18px; border-radius: 14px;
+  background: var(--superficie); border: 1px solid var(--borda); box-shadow: var(--sombra-sm);
+}
+.vpn-numero-valor { font-size: 26px; font-weight: 800; color: var(--tinta); line-height: 1.1; }
+.vpn-numero-valor small { font-size: 15px; color: var(--tinta-tenue); font-weight: 700; }
+.vpn-numero-rotulo { font-size: 12.5px; color: var(--tinta-suave); }
+.vpn-numero.destaque { border-color: #93c5fd; background: var(--marca-clara); }
+.vpn-numero.destaque .vpn-numero-valor { color: var(--marca); }
+.vpn-numero.alerta { border-color: #fca5a5; background: #fef2f2; }
+.vpn-numero.alerta .vpn-numero-valor { color: #dc2626; }
+
+.vpn-lista { list-style: none; margin: 0; padding: 0; }
+.vpn-lista > li { display: flex; align-items: center; gap: 12px; padding: 12px 18px; border-top: 1px solid var(--borda); }
+.vpn-lista > li:first-child { border-top: none; }
+.vpn-alertas { border-color: #fca5a5; }
+.vpn-alertas .cartao-titulo { display: flex; align-items: center; gap: 7px; color: #b91c1c; }
+.vpn-alerta-icone, .vpn-pedido-icone { font-size: 20px; flex-shrink: 0; }
+.vpn-alerta-texto, .vpn-pedido-texto { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 14px; }
+.vpn-alerta-texto small, .vpn-pedido-texto small { color: var(--tinta-suave); font-size: 12.5px; }
+.vpn-pedido-texto code { background: var(--fundo); padding: 1px 6px; border-radius: 6px; font-size: 13px; }
+.vpn-pedido-acoes { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.vpn-pedido.respondido { opacity: .8; }
+.vpn-respondidos { border-top: 1px solid var(--borda); }
+.vpn-respondidos summary { padding: 12px 18px; cursor: pointer; font-size: 13px; color: var(--tinta-suave); font-weight: 600; }
+
+.vpn-maquinas { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; padding: 16px 18px 18px; }
+.vpn-maquina { position: relative; padding: 14px 14px 12px; border-radius: 12px; border: 1px solid var(--borda); background: var(--fundo); display: flex; flex-direction: column; gap: 3px; }
+.vpn-maquina-topo { display: flex; align-items: center; gap: 8px; }
+.vpn-maquina-nome { flex: 1; min-width: 0; font-size: 14.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vpn-maquina-ponto { width: 10px; height: 10px; border-radius: 50%; background: #94a3b8; flex-shrink: 0; }
+.vpn-maquina.online .vpn-maquina-ponto { background: #16a34a; box-shadow: 0 0 0 3px rgba(22, 163, 74, .18); }
+.vpn-maquina.sem_sinal { border-color: #fdba74; background: #fff7ed; }
+.vpn-maquina.sem_sinal .vpn-maquina-ponto { background: #f97316; animation: novas-pulso 2s ease-out infinite; }
+.vpn-maquina.inativa { opacity: .6; }
+.vpn-maquina-dono { font-size: 13px; font-weight: 600; color: var(--tinta-media); }
+.vpn-maquina-info { font-size: 12.5px; color: var(--tinta-suave); }
+.vpn-maquina-evento, .vpn-maquina-versao { font-size: 11.5px; color: var(--tinta-tenue); }
+
+.vpn-massa { display: flex; align-items: center; gap: 10px; padding: 12px 18px; border-bottom: 1px solid var(--borda); flex-wrap: wrap; background: var(--fundo); }
+.vpn-massa .selecao { width: auto; min-width: 180px; }
+.vpn-check { display: inline-flex; align-items: center; gap: 7px; font-size: 13.5px; font-weight: 600; margin-right: auto; }
+.vpn-pessoa-texto { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 14px; }
+.vpn-pessoa-texto small { color: var(--tinta-suave); font-size: 12.5px; }
+.vpn-pessoa-perfil { width: auto; min-width: 150px; }
+.vpn-liberado { color: #16a34a; font-weight: 700; }
+
+.vpn-perfis-seletor { display: flex; gap: 8px; flex-wrap: wrap; }
+.vpn-perfil-chip {
+  display: inline-flex; align-items: center; gap: 7px; padding: 9px 14px; border-radius: 12px; cursor: pointer;
+  border: 1px solid var(--borda); background: var(--superficie); font: inherit; font-size: 14px; font-weight: 700; color: var(--tinta);
+}
+.vpn-perfil-chip small { font-weight: 500; color: var(--tinta-tenue); font-size: 12px; }
+.vpn-perfil-chip.ativo { border-color: var(--marca); background: var(--marca-clara); color: var(--marca); box-shadow: 0 0 0 1px var(--marca); }
+.vpn-perfil-chip.novo { border-style: dashed; color: var(--tinta-suave); font-weight: 600; }
+.vpn-categorias { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; padding: 16px 18px 18px; }
+.vpn-categoria {
+  display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 12px; cursor: pointer;
+  border: 1px solid var(--borda); background: var(--superficie); transition: border-color .15s, background .15s;
+}
+.vpn-categoria.bloqueada { border-color: #fecaca; background: #fff5f5; }
+.vpn-categoria-icone { font-size: 24px; flex-shrink: 0; }
+.vpn-categoria-texto { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.vpn-categoria-texto strong { font-size: 14px; }
+.vpn-categoria-texto small { font-size: 12px; color: var(--tinta-suave); line-height: 1.35; }
+.vpn-chave { position: relative; display: inline-flex; flex-direction: column; align-items: center; gap: 4px; flex-shrink: 0; }
+.vpn-chave input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.vpn-chave-trilho { width: 40px; height: 22px; border-radius: 999px; background: #cbd5e1; position: relative; transition: background .15s; }
+.vpn-chave-trilho::after { content: ''; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.2); transition: transform .15s; }
+.vpn-chave input:checked + .vpn-chave-trilho { background: #dc2626; }
+.vpn-chave input:checked + .vpn-chave-trilho::after { transform: translateX(18px); }
+.vpn-chave input:focus-visible + .vpn-chave-trilho { outline: 2px solid var(--marca); outline-offset: 2px; }
+.vpn-chave-rotulo { font-size: 10.5px; font-weight: 700; color: var(--tinta-tenue); text-transform: uppercase; letter-spacing: .03em; }
+.vpn-categoria.bloqueada .vpn-chave-rotulo { color: #dc2626; }
+.vpn-nova-regra { display: flex; gap: 8px; padding: 16px 18px 6px; flex-wrap: wrap; }
+.vpn-nova-regra .entrada { flex: 1; min-width: 180px; }
+.vpn-nova-regra .selecao { width: auto; }
+.vpn-regras { padding: 10px 18px 14px; }
+.vpn-regras-topo { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.vpn-regras-titulo { font-size: 13px; font-weight: 700; color: var(--tinta-media); margin-right: auto; }
+.vpn-regras-titulo small { color: var(--tinta-tenue); font-weight: 600; }
+.vpn-regras-filtro { width: 180px; height: 32px; }
+.vpn-regras-vazio { font-size: 13px; color: var(--tinta-tenue); }
+.vpn-regras-lista { display: flex; flex-wrap: wrap; gap: 6px; }
+.vpn-regra {
+  display: inline-flex; align-items: center; gap: 5px; padding: 3px 4px 3px 10px; border-radius: 999px;
+  font-size: 12.5px; font-weight: 600; border: 1px solid;
+}
+.vpn-regra.liberar { background: #f0fdf4; border-color: #bbf7d0; color: #15803d; }
+.vpn-regra.bloquear { background: #fef2f2; border-color: #fecaca; color: #b91c1c; }
+.vpn-regra button { width: 20px; height: 20px; border: none; border-radius: 999px; background: transparent; color: inherit; display: grid; place-items: center; cursor: pointer; opacity: .6; }
+.vpn-regra button:hover { opacity: 1; background: rgba(0,0,0,.06); }
+
+.vpn-uso-filtros { display: flex; gap: 8px; flex-wrap: wrap; }
+.vpn-uso-filtros .entrada, .vpn-uso-filtros .selecao { width: auto; }
+.vpn-uso { padding: 8px 18px 18px; }
+.vpn-uso-escala { position: relative; height: 20px; margin-left: 220px; font-size: 11px; color: var(--tinta-tenue); }
+.vpn-uso-escala span { position: absolute; transform: translateX(-50%); }
+.vpn-uso-linha { display: grid; grid-template-columns: 220px 1fr; align-items: center; gap: 0; padding: 8px 0; border-top: 1px solid var(--borda); }
+.vpn-uso-pessoa { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 0 12px 0 0; border: none; background: none; cursor: pointer; text-align: left; font: inherit; }
+.vpn-uso-pessoa strong { font-size: 14px; }
+.vpn-uso-pessoa small { font-size: 12px; color: var(--tinta-suave); }
+.vpn-uso-barra { position: relative; height: 22px; border-radius: 6px; background: repeating-linear-gradient(90deg, var(--fundo) 0 calc(100% / 15 - 1px), var(--borda) calc(100% / 15 - 1px) calc(100% / 15)); }
+.vpn-uso-trecho { position: absolute; top: 3px; bottom: 3px; min-width: 2px; border-radius: 4px; background: linear-gradient(90deg, #3b82f6, #2563eb); }
+.vpn-uso-limite { position: absolute; top: -3px; bottom: -3px; width: 2px; background: #dc2626; opacity: .7; }
+.vpn-uso-alerta { position: absolute; top: -4px; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; background: #f59e0b; border: 2px solid #fff; }
+.vpn-uso-eventos { grid-column: 1 / -1; margin: 10px 0 2px; padding: 10px 14px 10px 32px; border-radius: 10px; background: var(--fundo); font-size: 13px; }
+.vpn-uso-eventos li { padding: 2px 0; }
+.vpn-uso-eventos li.alerta { color: #b45309; font-weight: 700; }
+.vpn-uso-hora { font-variant-numeric: tabular-nums; font-weight: 700; margin-right: 6px; }
+
+.vpn-horario-campos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; padding: 18px; }
+.vpn-horario-campos label { display: flex; flex-direction: column; gap: 6px; }
+.vpn-horario-seg { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--tinta-suave); }
+.vpn-horario-seg .entrada { width: 90px; }
+.vpn-horario-regras { margin: 0 18px; padding: 12px 16px 12px 34px; border-radius: 12px; background: var(--marca-clara); font-size: 13.5px; color: var(--tinta-media); line-height: 1.7; }
+.vpn-horario-rodape { display: flex; justify-content: flex-end; padding: 16px 18px 18px; }
+
+.vpn-modal-fundo { position: fixed; inset: 0; z-index: 80; background: rgba(15, 23, 42, .45); display: grid; place-items: center; padding: 16px; animation: emojis-entrar .15s ease-out; }
+.vpn-modal { position: relative; width: min(460px, 100%); padding: 28px 26px 24px; border-radius: 18px; background: var(--superficie); box-shadow: 0 24px 60px rgba(15, 23, 42, .3); }
+.vpn-modal h2 { margin: 8px 0 8px; font-size: 20px; }
+.vpn-modal p { margin: 0 0 14px; font-size: 14px; color: var(--tinta-media); line-height: 1.5; }
+.vpn-modal .selecao { width: 100%; }
+.vpn-modal-fechar { position: absolute; top: 12px; right: 12px; }
+.vpn-modal-icone { width: 52px; height: 52px; border-radius: 14px; display: grid; place-items: center; background: var(--marca-clara); color: var(--marca); }
+.vpn-modal-acao { width: 100%; margin-top: 16px; justify-content: center; }
+.vpn-codigo {
+  display: flex; align-items: center; justify-content: center; gap: 10px; padding: 16px; border-radius: 14px;
+  background: var(--fundo); border: 2px dashed var(--marca); font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 30px; font-weight: 800; letter-spacing: .12em; color: var(--marca);
+}
+.vpn-modal-validade { text-align: center; font-size: 12.5px !important; color: var(--tinta-tenue) !important; margin-top: 8px !important; }
+.vpn-passos { margin: 6px 0 0; padding-left: 20px; font-size: 13.5px; color: var(--tinta-media); line-height: 1.7; }
+
+@media (max-width: 900px) {
+  .vpn-numeros { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .vpn-horario-campos { grid-template-columns: 1fr; }
+  .vpn-uso-escala { margin-left: 0; }
+  .vpn-uso-linha { grid-template-columns: 1fr; gap: 6px; }
+  .vpn-lista > li { flex-wrap: wrap; }
+  .vpn-pedido-acoes { width: 100%; justify-content: flex-start; }
+}
