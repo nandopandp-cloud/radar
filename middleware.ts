@@ -10,8 +10,12 @@ import { COOKIE_SESSAO, lerToken } from '@/lib/auth';
  * /acesso/<token> também fica aberta: é o resgate do link de personificação,
  * que por definição é aberto sem sessão válida. A proteção dela é o próprio
  * token — 256 bits, uso único e validade curta, conferidos na página.
+ *
+ * /api/vpn/agente/* é o agente do Radar VPN nas máquinas Windows: não tem
+ * sessão. Cada rota confere o token da máquina (256 bits, só o hash fica no
+ * banco); o pareamento confere o código de uso único gerado pelo André.
  */
-const PUBLICAS = ['/login', '/api/auth/login', '/acesso'];
+const PUBLICAS = ['/login', '/api/auth/login', '/acesso', '/api/vpn/agente'];
 
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
