@@ -19,7 +19,7 @@ func depurar() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	_ = agente.Rodar(context.Background(), []string{"127.0.0.1:5353"}, "127.0.0.1:8080", "127.0.0.1:8443")
+	_ = agente.Rodar(context.Background(), []string{"127.0.0.1:5399"}, "127.0.0.1:8080", "127.0.0.1:8443")
 }
 
 func desinstalar() { log.Println("só no Windows") }
