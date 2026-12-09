@@ -64,5 +64,4 @@ consegue. O André recebe o alerta "Radar VPN removido". Reinicie depois.
 
 - Quem tem a senha de administrador ou acesso físico (formatar, dar boot por pendrive) consegue tirar o agente. Os colaboradores devem ficar só como usuários comuns.
 - O alerta "parou de dar sinal" aparece quando uma máquina ligada some sem desligar: falta de internet, queda de energia ou tentativa de derrubar o agente.
-- O executável ainda não tem o ícone do Radar (falta a ferramenta de recursos do Windows). As telas têm a identidade visual normalmente.
 - Os colaboradores precisam ser informados da política (LGPD). Não registramos o conteúdo acessado.

@@ -21,3 +21,4 @@ preview-ofensiva.html
 # Radar VPN: executáveis gerados (vpn-agente/compilar.sh)
 vpn-agente/dist/
 vpn-agente/cmd/instalador/carga/RadarVPN.exe
+vpn-agente/cmd/*/rsrc_windows_*.syso
