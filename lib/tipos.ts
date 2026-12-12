@@ -98,6 +98,8 @@ export type Comentario = {
   autor?: { avatar?: string | null } | null;
   /** Quem foi marcado com @ neste comentário. */
   mencoes?: { usuario: { id: string; nome: string } }[];
+  /** Reações (👍, ❤️…), agrupadas por emoji, como no chat. */
+  reacoes?: { emoji: string; pessoas: { id: string; nome: string }[] }[];
 };
 
 /** Uma troca da data de entrega — o histórico que só o admin vê. */

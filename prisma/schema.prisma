@@ -67,6 +67,7 @@ model Usuario {
   vpnEventos        VpnEvento[]
   vpnPedidos        VpnPedido[]
   vpnLiberacoes     VpnLiberacaoHorario[]
+  reacoesComentario ReacaoComentario[]
 
   @@index([ativo])
 }
@@ -283,6 +284,7 @@ model Comentario {
   criadoEm  DateTime @default(now())
 
   mencoes   Mencao[]
+  reacoes   ReacaoComentario[]
 
   @@index([demandaId, criadoEm])
 }
@@ -809,4 +811,17 @@ model VpnConfig {
   /// Religou fora do horário sem liberação: desliga depois destes segundos.
   segundosReligar Int      @default(25)
   atualizadoEm    DateTime @updatedAt
+}
+
+/// Reação a um comentário de demanda (👍, ❤️, qualquer emoji) — uma por pessoa, como no chat.
+model ReacaoComentario {
+  comentarioId String
+  comentario   Comentario @relation(fields: [comentarioId], references: [id], onDelete: Cascade)
+  usuarioId    String
+  usuario      Usuario    @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  emoji        String
+  criadaEm     DateTime   @default(now())
+
+  @@id([comentarioId, usuarioId])
+  @@index([usuarioId])
 }

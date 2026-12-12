@@ -662,6 +662,25 @@ button.resumo-linha:hover { border-color: var(--borda-forte); transform: transla
 .comentario-quando { font-size: 12px; color: var(--tinta-tenue); }
 .comentario-remover { width: 26px; height: 26px; margin-left: auto; opacity: 0; transition: opacity .14s; }
 .comentario:hover .comentario-remover { opacity: 1; }
+/* Reações ao passar o mouse (a mesma barra do chat), no cabeçalho do comentário. */
+.comentario-reagir {
+  margin-left: auto; display: inline-flex; align-items: center; gap: 1px; padding: 2px;
+  background: var(--superficie); border: 1px solid var(--borda); border-radius: 999px;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, .1);
+  opacity: 0; pointer-events: none; transform: translateY(2px); transition: opacity .12s, transform .12s;
+}
+.comentario-reagir .chat-reagir { width: 28px; height: 26px; font-size: 16px; }
+.comentario:hover .comentario-reagir, .comentario.reagindo .comentario-reagir, .comentario-reagir:has(:focus-visible) {
+  opacity: 1; pointer-events: auto; transform: none;
+}
+.comentario-reagir + .comentario-remover { margin-left: 4px; }
+/* Os contadores ficam logo abaixo do texto. */
+.comentario-corpo .chat-reacoes { margin-top: 6px; padding: 0; }
+/* No toque não existe "passar o mouse": a barra fica sempre à vista, discreta. */
+@media (hover: none) {
+  .comentario-reagir { opacity: .9; pointer-events: auto; transform: none; box-shadow: none; }
+}
+@media (prefers-reduced-motion: reduce) { .comentario-reagir { transition: none; } }
 .comentario-remover:hover { color: var(--atrasada); background: var(--atrasada-fundo); }
 /* pre-wrap preserva as quebras sem interpretar nada como HTML. */
 .comentario-texto {

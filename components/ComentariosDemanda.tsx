@@ -1,9 +1,12 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Avatar } from '@/components/Avatar';
 import { useDialogo } from '@/components/Dialogo';
-import { IconeBalao, IconeLixeira } from '@/components/icones';
+import { IconeBalao, IconeLixeira, IconeMais } from '@/components/icones';
+import { ReacoesMensagem } from '@/components/chat/ReacoesMensagem';
+import { SeletorReacao } from '@/components/chat/SeletorReacao';
+import { minhaReacao, REACOES, trocarReacao } from '@/lib/chat';
 import type { Comentario, Mencionavel, Notificar, SessaoUI } from '@/lib/tipos';
 
 /** "agora há pouco", "há 3 h", "12/09/2026" — o suficiente para situar. */
@@ -97,6 +100,39 @@ export function ComentariosDemanda({
   const [busca, setBusca] = useState<{ inicio: number; termo: string } | null>(null);
   const [destaque, setDestaque] = useState(0);
   const areaRef = useRef<HTMLTextAreaElement>(null);
+
+  /* ── Reações (como no chat) ── */
+  /** O "+" aberto: em qual comentário e o botão onde o painel de emojis se prende. */
+  const [maisReacoes, setMaisReacoes] = useState<{ id: string; ancora: HTMLElement } | null>(null);
+  const fecharMaisReacoes = useCallback(() => setMaisReacoes(null), []);
+  // Entrando na conta de outra pessoa por link de acesso, não se reage por ela.
+  const podeReagir = !sessao.personificadoPor;
+  const avatares = useMemo(() => new Map(pessoas.map((p) => [p.id, p.avatar ?? null])), [pessoas]);
+  const avatarDe = useCallback((id: string) => (id === sessao.id ? sessao.avatar ?? null : avatares.get(id) ?? null), [avatares, sessao.id, sessao.avatar]);
+  /** A lista mais recente (a reação chega do servidor depois; o pai pode ter mudado no meio). */
+  const atuais = useRef(comentarios);
+  atuais.current = comentarios;
+
+  async function reagir(c: Comentario, emoji: string) {
+    const novo = minhaReacao(c.reacoes, sessao.id) === emoji ? null : emoji;
+    const antes = c.reacoes ?? [];
+    const trocar = (reacoes: Comentario['reacoes']) =>
+      aoMudar(atuais.current.map((x) => (x.id === c.id ? { ...x, reacoes } : x)));
+    // Na tela na hora; o servidor confirma (ou volta ao que era).
+    trocar(trocarReacao(antes, { id: sessao.id, nome: sessao.nome }, novo));
+    const res = await fetch(`/api/comentarios/${c.id}/reacao`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ emoji: novo }),
+    }).catch(() => null);
+    const dados = res ? await res.json().catch(() => null) : null;
+    if (!res?.ok || !Array.isArray(dados?.reacoes)) {
+      trocar(antes);
+      notificar(dados?.erro ?? 'Não foi possível reagir agora.', 'erro');
+      return;
+    }
+    trocar(dados.reacoes);
+  }
 
   // A lista de pessoas é a mesma o tempo todo; uma busca só por demanda basta.
   useEffect(() => {
@@ -250,13 +286,44 @@ export function ComentariosDemanda({
           {comentarios.map((c) => {
             const meu = c.autorId === sessao.id;
             const nomes = (c.mencoes ?? []).map((m) => m.usuario.nome);
+            const minha = minhaReacao(c.reacoes, sessao.id);
+            const outra = minha && !REACOES.some((r) => r.emoji === minha);
             return (
-              <li key={c.id} className="comentario">
+              <li key={c.id} className={`comentario${maisReacoes?.id === c.id ? ' reagindo' : ''}`}>
                 <Avatar nome={c.autorNome} avatar={c.autor?.avatar} tamanho="sm" />
                 <div className="comentario-corpo">
                   <div className="comentario-cabecalho">
                     <span className="comentario-autor">{c.autorNome}</span>
                     <span className="comentario-quando">{quando(c.criadoEm)}</span>
+                    {podeReagir && (
+                      <span className="comentario-reagir">
+                        {REACOES.map((r) => (
+                          <button
+                            key={r.emoji}
+                            type="button"
+                            className={`chat-reagir${minha === r.emoji ? ' ativo' : ''}`}
+                            onClick={(e) => { e.currentTarget.blur(); void reagir(c, r.emoji); }}
+                            aria-label={minha === r.emoji ? `Tirar reação: ${r.nome}` : r.nome}
+                            title={r.nome}
+                          >
+                            {r.emoji}
+                          </button>
+                        ))}
+                        <button
+                          type="button"
+                          className={`chat-reagir chat-reagir-mais${maisReacoes?.id === c.id ? ' ativo' : ''}${outra ? ' com-minha' : ''}`}
+                          onClick={(e) => {
+                            const ancora = e.currentTarget;
+                            setMaisReacoes((m) => (m?.id === c.id ? null : { id: c.id, ancora }));
+                          }}
+                          aria-label="Mais reações"
+                          aria-expanded={maisReacoes?.id === c.id}
+                          title="Mais reações"
+                        >
+                          {outra ? minha : <IconeMais size={15} />}
+                        </button>
+                      </span>
+                    )}
                     {(meu || sessao.perfil === 'ADMIN') && (
                       <button
                         className="btn-icone comentario-remover"
@@ -271,6 +338,17 @@ export function ComentariosDemanda({
                   {/* Texto puro: quebras viram <br> pelo CSS, sem interpretar HTML.
                       Os "@Nome" confirmados ganham destaque. */}
                   <p className="comentario-texto">{textoComMencoes(c.texto, nomes)}</p>
+                  {(c.reacoes?.length ?? 0) > 0 && (
+                    <ReacoesMensagem
+                      reacoes={c.reacoes!}
+                      meuId={sessao.id}
+                      avatarDe={avatarDe}
+                      aoReagir={(emoji) => { if (podeReagir) void reagir(c, emoji); }}
+                    />
+                  )}
+                  {maisReacoes?.id === c.id && (
+                    <SeletorReacao ancora={maisReacoes.ancora} minha={minha} aoEscolher={(emoji) => void reagir(c, emoji)} aoFechar={fecharMaisReacoes} />
+                  )}
                 </div>
               </li>
             );

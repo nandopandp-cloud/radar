@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { acessoADemanda } from '@/lib/acesso';
 import { notificarComentario } from '@/lib/notificar-comentario';
 import { registrarAtividade } from '@/lib/registrar-atividade';
+import { comReacoes, SELECAO_REACOES } from '@/lib/reacoes-comentario';
 
 export const dynamic = 'force-dynamic';
 
@@ -23,6 +24,7 @@ const SELECAO = {
   mencoes: {
     select: { usuario: { select: { id: true, nome: true } } },
   },
+  reacoes: SELECAO_REACOES,
 } as const;
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -37,7 +39,7 @@ export async function GET(_req: Request, { params }: Ctx) {
     select: SELECAO,
     orderBy: { criadoEm: 'asc' },
   });
-  return NextResponse.json(comentarios);
+  return NextResponse.json(comentarios.map(comReacoes));
 }
 
 export async function POST(req: Request, { params }: Ctx) {
@@ -113,5 +115,5 @@ export async function POST(req: Request, { params }: Ctx) {
     mencionadosIds,
   });
 
-  return NextResponse.json(comentario, { status: 201 });
+  return NextResponse.json(comReacoes(comentario), { status: 201 });
 }
