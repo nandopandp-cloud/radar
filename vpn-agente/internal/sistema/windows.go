@@ -60,9 +60,64 @@ func rodar(prog string, args ...string) (string, error) {
 
 /* ── Máquina ────────────────────────────────────────────────────────── */
 
+// Desligar a máquina agora, fechando os programas abertos. Primeiro pela
+// função do Windows feita para serviços (InitiateShutdown), com o privilégio
+// de desligamento ativado; se falhar, pelo shutdown.exe.
 func (w *Windows) Desligar(motivo string) error {
-	_, err := rodar(sistema32("shutdown.exe"), "/s", "/f", "/t", "0", "/d", "p:0:0", "/c", "Radar VPN: "+motivo)
-	return err
+	errAPI := desligarPelaAPI("Radar VPN: " + motivo)
+	if errAPI == nil {
+		return nil
+	}
+	_, errExe := rodar(sistema32("shutdown.exe"), "/s", "/f", "/t", "0", "/d", "p:0:0", "/c", "Radar VPN: "+motivo)
+	if errExe == nil {
+		return nil
+	}
+	return fmt.Errorf("InitiateShutdown: %v; shutdown.exe: %v", errAPI, errExe)
+}
+
+var procInitiateShutdownW = windows.NewLazySystemDLL("advapi32.dll").NewProc("InitiateShutdownW")
+
+func desligarPelaAPI(mensagem string) error {
+	if err := ativarPrivilegio("SeShutdownPrivilege"); err != nil {
+		return fmt.Errorf("privilégio de desligamento: %w", err)
+	}
+	msg, _ := windows.UTF16PtrFromString(mensagem)
+	const (
+		forcarOutros  = 0x00000001 // SHUTDOWN_FORCE_OTHERS: fecha os programas das sessões abertas
+		forcarProprio = 0x00000002 // SHUTDOWN_FORCE_SELF
+		desligarTudo  = 0x00000008 // SHUTDOWN_POWEROFF
+		semEspera     = 0x00000020 // SHUTDOWN_GRACE_OVERRIDE
+		planejado     = 0x80000000 // SHTDN_REASON_FLAG_PLANNED (motivo "Outro")
+	)
+	r, _, _ := procInitiateShutdownW.Call(0, uintptr(unsafe.Pointer(msg)), 0,
+		forcarOutros|forcarProprio|desligarTudo|semEspera, planejado)
+	if r != 0 {
+		return windows.Errno(r)
+	}
+	return nil
+}
+
+// ativarPrivilegio no processo do serviço (o sistema tem o privilégio, mas ele vem desligado).
+func ativarPrivilegio(nome string) error {
+	var tok windows.Token
+	if err := windows.OpenProcessToken(windows.CurrentProcess(), windows.TOKEN_ADJUST_PRIVILEGES|windows.TOKEN_QUERY, &tok); err != nil {
+		return err
+	}
+	defer tok.Close()
+	var luid windows.LUID
+	if err := windows.LookupPrivilegeValue(nil, windows.StringToUTF16Ptr(nome), &luid); err != nil {
+		return err
+	}
+	tp := windows.Tokenprivileges{PrivilegeCount: 1}
+	tp.Privileges[0] = windows.LUIDAndAttributes{Luid: luid, Attributes: windows.SE_PRIVILEGE_ENABLED}
+	if err := windows.AdjustTokenPrivileges(tok, false, &tp, 0, nil, nil); err != nil {
+		return err
+	}
+	// AdjustTokenPrivileges "dá certo" mesmo sem conseguir: confere o último erro.
+	if e := windows.GetLastError(); e == windows.ERROR_NOT_ALL_ASSIGNED {
+		return e
+	}
+	return nil
 }
 
 func (w *Windows) TempoLigado() time.Duration {

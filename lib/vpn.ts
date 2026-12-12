@@ -14,6 +14,7 @@ export const TIPOS_EVENTO_VPN = {
   suspendeu: { rotulo: 'Entrou em suspensão', alerta: false },
   retomou: { rotulo: 'Voltou da suspensão', alerta: false },
   desligamento_programado: { rotulo: 'Desligada no fim do expediente', alerta: false },
+  desligamento_falhou: { rotulo: 'Não conseguiu desligar a máquina (vai tentar de novo)', alerta: true },
   religou_fora_do_horario: { rotulo: 'Religou fora do horário (desligada em seguida)', alerta: true },
   hora_alterada: { rotulo: 'Tentou alterar o relógio da máquina', alerta: true },
   fuso_alterado: { rotulo: 'Alterou o fuso horário da máquina', alerta: true },

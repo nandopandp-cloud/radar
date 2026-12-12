@@ -56,8 +56,9 @@ func SalvarConfig(pasta string, c Config) error {
 // Depois da instalação, um tempo sem cobrar o horário (quem instala à noite não vê a máquina desligar no meio).
 const carenciaInstalacao = 15 * time.Minute
 
-// Avisos antes do desligamento (minutos).
-var avisosAntes = []time.Duration{10 * time.Minute, 5 * time.Minute, time.Minute}
+// Avisos antes do desligamento, do mais perto ao mais longe: vale o primeiro
+// cuja janela contém o agora (senão o de 10 min esconderia os de 5 e de 1).
+var avisosAntes = []time.Duration{time.Minute, 5 * time.Minute, 10 * time.Minute}
 
 type Agente struct {
 	sis    Sistema
@@ -77,6 +78,9 @@ type Agente struct {
 	// Fora do horário: desliga em `foraAte` (contagem curta, depois de religar).
 	foraAte     time.Time
 	foraMotivo  string
+	// O último desligamento programado visto enquanto ainda era horário:
+	// chegada a hora, a máquina desliga na hora (sem nova contagem).
+	desligamentoMarcado time.Time
 	avisados    map[string]bool
 	desligando  bool
 	aposRetomar time.Time
@@ -338,12 +342,27 @@ func (a *Agente) conferirHorario() {
 		}
 		return
 	}
-	if a.emCarencia() {
-		return
-	}
 	d := r.Desligamento(agora)
+	if !d.IsZero() {
+		a.mu.Lock()
+		a.desligamentoMarcado = d
+		a.mu.Unlock()
+	}
 	if d.IsZero() {
-		// Ficou fora do horário com a máquina ligada (liberação encerrada, ou ligou às 18:09:59):
+		a.mu.Lock()
+		marcado := a.desligamentoMarcado
+		a.mu.Unlock()
+		// Chegou a hora marcada (o fim do expediente ou da liberação): desliga agora.
+		if !marcado.IsZero() && !agora.Before(marcado) && agora.Sub(marcado) < 10*time.Minute {
+			a.registrar("desligamento_programado", map[string]any{"descricao": "fim do expediente às " + marcado.In(comum.Brasilia).Format("15:04")})
+			a.desligar("fim_do_expediente")
+			return
+		}
+		// Instalada há pouco, fora do horário: deixa terminar a instalação.
+		if a.emCarencia() {
+			return
+		}
+		// Ficou fora do horário com a máquina ligada (liberação encerrada no meio da noite, por exemplo):
 		// contagem curta, com aviso — sem alerta de "religou".
 		a.mu.Lock()
 		a.foraAte = time.Now().Add(time.Duration(maximo(seg, 60)) * time.Second)
@@ -393,12 +412,16 @@ func (a *Agente) desligar(motivo string) {
 	a.enviarEventos(c)
 	cancelar()
 	log.Printf("desligando: %s", motivo)
+	espera := 2 * time.Minute
 	if err := a.sis.Desligar(motivo); err != nil {
+		// Não deu: o André fica sabendo, e tenta de novo em 30 s.
 		log.Printf("desligar: %v", err)
+		a.registrar("desligamento_falhou", map[string]any{"descricao": err.Error()})
+		espera = 30 * time.Second
 	}
-	// Se em 2 min a máquina ainda estiver de pé, tenta de novo.
+	// Se a máquina ainda estiver de pé depois da espera, tenta de novo.
 	go func() {
-		time.Sleep(2 * time.Minute)
+		time.Sleep(espera)
 		a.mu.Lock()
 		a.desligando = false
 		a.mu.Unlock()

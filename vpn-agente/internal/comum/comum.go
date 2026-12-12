@@ -9,7 +9,7 @@ import (
 )
 
 // Versao do agente (o Radar mostra no painel do André).
-const Versao = "1.0.0"
+const Versao = "1.0.1"
 
 // RadarURL é o endereço do Radar. Pode ser trocado na configuração (testes).
 const RadarURL = "https://radarmsa.vercel.app"
